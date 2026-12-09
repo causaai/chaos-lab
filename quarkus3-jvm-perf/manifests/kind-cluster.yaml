@@ -1,0 +1,31 @@
+# =============================================================================
+# kind cluster for quarkus3-jvm-perf.
+#
+# The single node publishes the application's NodePort (30080) on the host as
+# localhost:8090, so the Hyperfoil load generator can reach the app from
+# outside the cluster without a Route or Ingress controller.
+#
+# Port 8090: the sibling quarkus-perf kind cluster already binds 8080, and 8081
+# is Quarkus's default @QuarkusTest port (a cluster there breaks ./mvnw test).
+# Two clusters cannot share a host port ("port is already allocated"), so a
+# distinct port lets both benchmarks run side by side.
+#
+# deploy.sh substitutes HOST_PORT into this file at cluster-creation time, so
+# to use a different port just run:  HOST_PORT=9090 ./deploy.sh kind
+#
+#   kind create cluster --config manifests/kind-cluster.yaml
+# =============================================================================
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+name: quarkus3-jvm-perf
+
+nodes:
+  - role: control-plane
+    extraPortMappings:
+      # Application NodePort -> host localhost:8090
+      - containerPort: 30080
+        hostPort: 8090
+        protocol: TCP
+        listenAddress: "127.0.0.1"
+
+# Made with Bob

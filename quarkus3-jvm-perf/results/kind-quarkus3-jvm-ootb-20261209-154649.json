@@ -1,0 +1,27 @@
+{
+  "runtime": "quarkus3-jvm",
+  "scenario": "ootb",
+  "platform": "kind",
+  "cluster": "quarkus-perf",
+  "image": "quay.io/joseph_cho_n/spring-quarkus-perf-quarkus3-jvm:v1.0",
+  "timestamp": "2026-12-09T15:46:49+05:30",
+  "tests": {
+    "load_test": {
+      "tool": "hyperfoil-jbang",
+      "approach": "Same as original repository - JBang + Hyperfoil CLI",
+      "duration_s": 30,
+      "warmup_duration": "30s",
+      "cooldown_duration": "30s",
+      "connections": 10,
+      "threads": 2,
+      "requests_total": 1690,
+      "requests_per_sec": 55.98,
+      "latency_mean_ms": 177.35,
+      "latency_p50_ms": 197.13,
+      "latency_p90_ms": 299.89,
+      "latency_p99_ms": 400.56,
+      "errors": 0,
+      "success_2xx": 0
+    }
+  }
+}

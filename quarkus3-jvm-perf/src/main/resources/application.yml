@@ -1,0 +1,79 @@
+quarkus:
+  # Micrometer Prometheus Configuration
+  micrometer:
+    enabled: true
+    export:
+      prometheus:
+        enabled: true
+        path: /q/metrics
+    binder:
+      jvm: true
+      http-server:
+        enabled: true
+      http-client:
+        enabled: true
+      system: true
+  datasource:
+    jdbc:
+      telemetry: true
+    devservices:
+      image-name: ghcr.io/quarkusio/postgres-17-perf:main
+  jackson:
+    serialization-inclusion: non-empty
+  rest:
+    jackson:
+      optimization:
+        # See https://quarkus.io/blog/quarkus-metaprogramming/
+        enable-reflection-free-serializers: true
+  otel:
+    logs:
+      enabled: true
+    metrics:
+      enabled: true
+    traces:
+      sampler:
+        ~: traceidratio
+        arg: 0.1
+
+# ── ShopFast Pricing Quote API ────────────────────────────────────────────────
+pricing:
+  quote:
+    # Size of the rendered quote document retained per quote, in KB
+    rendered-kb: ${PRICING_QUOTE_RENDERED_KB:50}
+
+# ── Demo harness (checkout traffic simulator + /demo control plane) ──────────
+demo:
+  metrics:
+    # Common Micrometer tag; the Prometheus alert rule selects on this value
+    application-tag: ${DEMO_METRICS_APPLICATION_TAG:quarkus-perf}
+  liveness:
+    # Heap ratio at which the liveness probe reports DOWN, so Kubernetes
+    # restarts the pod. Restart count is the before/after signal for the fix.
+    heap-fail-ratio: ${DEMO_LIVENESS_HEAP_FAIL_RATIO:0.90}
+  load:
+    enabled: ${DEMO_LOAD_ENABLED:true}
+    interval: ${DEMO_LOAD_INTERVAL:2s}
+    # Measured on -Xmx256m with a 24 MB baseline: 24 req/tick gives 0.585 MB/s
+    # and crosses the 80% threshold at 5.0 min, so the alert (for: 1m) fires at
+    # 5.9 min - too slow. 34 req/tick gives 0.83 MB/s: threshold at 3.4 min,
+    # alert fires at ~4.4 min, inside the 3-5 min target.
+    requests-per-tick: ${DEMO_LOAD_REQUESTS_PER_TICK:34}
+    payload-kb: ${DEMO_LOAD_PAYLOAD_KB:50}
+    # Safety brake: stop generating load at this heap ratio so the JVM survives
+    # long enough to be diagnosed instead of dying with an OutOfMemoryError
+    heap-safety-ratio: ${DEMO_LOAD_HEAP_SAFETY_RATIO:0.90}
+
+# Tests must drive the pricing service explicitly: background traffic would
+# add cache entries concurrently and make cache-size assertions flaky.
+"%test":
+  demo:
+    load:
+      enabled: false
+
+"%prod":
+  quarkus:
+    datasource:
+      username: fruits
+      password: fruits
+      jdbc:
+        url: jdbc:postgresql://localhost:5432/fruits

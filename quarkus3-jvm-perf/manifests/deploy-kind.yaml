@@ -1,0 +1,134 @@
+---
+# =============================================================================
+# quarkus3-jvm-perf — kind deployment
+#
+# Namespace + ConfigMap + Deployment + Service (NodePort).
+#
+# Differences from manifests/deploy.yaml (OpenShift):
+#   - No Route: kind has no OpenShift router. A NodePort on 30080 is published
+#     to the host as localhost:8080 by manifests/kind-cluster.yaml, which is
+#     how the load generator reaches the app.
+#   - imagePullPolicy: Never. The image is side-loaded with
+#       kind load docker-image quarkus3-jvm-perf:1.0.0 --name quarkus3-jvm-perf
+#     so a missing image fails loudly instead of silently pulling from a
+#     registry.
+#
+#   kubectl apply -f manifests/deploy-kind.yaml
+#   kubectl apply -f manifests/postgresql.yaml
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: quarkus3-jvm-perf
+  labels:
+    name: quarkus3-jvm-perf
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quarkus3-jvm-perf-config
+  namespace: quarkus3-jvm-perf
+  labels:
+    app: quarkus3-jvm-perf
+data:
+  QUARKUS_PROFILE: "prod"
+  QUARKUS_DATASOURCE_JDBC_URL: "jdbc:postgresql://postgresql:5432/fruits"
+  QUARKUS_DATASOURCE_USERNAME: "fruits"
+  QUARKUS_DATASOURCE_PASSWORD: "fruits"
+  # No OTLP collector in the benchmark setup; without this the exporter
+  # retries localhost:4317 every few seconds, spamming logs and stealing CPU.
+  OTEL_SDK_DISABLED: "true"
+  # Heap is sized as a percentage of the container limit rather than a fixed
+  # -Xmx, which would sit at the limit and risk an OOM kill under load.
+  JAVA_OPTS_APPEND: "-XX:MaxRAMPercentage=70 -XX:+UseG1GC"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quarkus3-jvm-perf
+  namespace: quarkus3-jvm-perf
+  labels:
+    app: quarkus3-jvm-perf
+    runtime: quarkus3-jvm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: quarkus3-jvm-perf
+  template:
+    metadata:
+      labels:
+        app: quarkus3-jvm-perf
+        runtime: quarkus3-jvm
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/q/metrics"
+    spec:
+      containers:
+        - name: app
+          image: quarkus3-jvm-perf:1.0.0
+          imagePullPolicy: Never
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: quarkus3-jvm-perf-config
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "500m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          volumeMounts:
+            - name: dumps
+              mountPath: /dumps
+          livenessProbe:
+            httpGet:
+              path: /q/health/live
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /q/health/ready
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /q/health/started
+              port: 8080
+            initialDelaySeconds: 0
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+      volumes:
+        - name: dumps
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: quarkus3-jvm-perf-svc
+  namespace: quarkus3-jvm-perf
+  labels:
+    app: quarkus3-jvm-perf
+spec:
+  type: NodePort
+  ports:
+    - port: 8080
+      targetPort: 8080
+      nodePort: 30080
+      name: http
+  selector:
+    app: quarkus3-jvm-perf
+
+# Made with Bob

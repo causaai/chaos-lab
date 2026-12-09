@@ -1,0 +1,9 @@
+{
+  "runtime": "quarkus3-jvm",
+  "scenario": "ootb",
+  "platform": "kind",
+  "namespace": "quarkus3-jvm-perf",
+  "image": "quarkus3-jvm-perf:1.0.0",
+  "timestamp": "2026-12-09T18:07:12+05:30",
+  "tests": {}
+}

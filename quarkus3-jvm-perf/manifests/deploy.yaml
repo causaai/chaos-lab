@@ -1,0 +1,151 @@
+---
+# =============================================================================
+# quarkus3-jvm-perf — OpenShift deployment
+#
+# Namespace + ConfigMap + Deployment + Service + Route + HPA.
+#
+# For a kind cluster use manifests/deploy-kind.yaml instead: this file assumes
+# an OpenShift Route and that the image can be pulled from a registry
+# (imagePullPolicy: Always).
+#
+#   oc apply -f manifests/deploy.yaml
+#   oc apply -f manifests/postgresql.yaml
+#
+# The image reference below is the bare local name. If you push to a registry,
+# re-tag and update it, or let deploy.sh substitute it:
+#   REGISTRY=quay.io/myorg ./deploy.sh openshift
+# =============================================================================
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: quarkus3-jvm-perf
+  labels:
+    name: quarkus3-jvm-perf
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: quarkus3-jvm-perf-config
+  namespace: quarkus3-jvm-perf
+  labels:
+    app: quarkus3-jvm-perf
+data:
+  QUARKUS_PROFILE: "prod"
+  QUARKUS_DATASOURCE_JDBC_URL: "jdbc:postgresql://postgresql:5432/fruits"
+  QUARKUS_DATASOURCE_USERNAME: "fruits"
+  QUARKUS_DATASOURCE_PASSWORD: "fruits"
+  # No OTLP collector in the benchmark setup; without this the exporter
+  # retries localhost:4317 every few seconds, spamming logs and stealing CPU.
+  OTEL_SDK_DISABLED: "true"
+  # Heap is sized as a percentage of the container limit rather than a fixed
+  # -Xmx, which would sit at the limit and risk an OOM kill under load.
+  JAVA_OPTS_APPEND: "-XX:MaxRAMPercentage=70 -XX:+UseG1GC"
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quarkus3-jvm-perf
+  namespace: quarkus3-jvm-perf
+  labels:
+    app: quarkus3-jvm-perf
+    runtime: quarkus3-jvm
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: quarkus3-jvm-perf
+  template:
+    metadata:
+      labels:
+        app: quarkus3-jvm-perf
+        runtime: quarkus3-jvm
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/q/metrics"
+    spec:
+      containers:
+        - name: app
+          image: quarkus3-jvm-perf:1.0.0
+          imagePullPolicy: Always
+          ports:
+            - containerPort: 8080
+              name: http
+              protocol: TCP
+          envFrom:
+            - configMapRef:
+                name: quarkus3-jvm-perf-config
+          resources:
+            requests:
+              memory: "512Mi"
+              cpu: "500m"
+            limits:
+              memory: "512Mi"
+              cpu: "500m"
+          volumeMounts:
+            - name: dumps
+              mountPath: /dumps
+          livenessProbe:
+            httpGet:
+              path: /q/health/live
+              port: 8080
+            initialDelaySeconds: 30
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /q/health/ready
+              port: 8080
+            initialDelaySeconds: 5
+            periodSeconds: 5
+            timeoutSeconds: 3
+            failureThreshold: 3
+          startupProbe:
+            httpGet:
+              path: /q/health/started
+              port: 8080
+            initialDelaySeconds: 0
+            periodSeconds: 2
+            timeoutSeconds: 3
+            failureThreshold: 60
+      volumes:
+        - name: dumps
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: quarkus3-jvm-perf-svc
+  namespace: quarkus3-jvm-perf
+  labels:
+    app: quarkus3-jvm-perf
+spec:
+  ports:
+    - port: 8080
+      targetPort: 8080
+      name: http
+  selector:
+    app: quarkus3-jvm-perf
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: quarkus3-jvm-perf
+  namespace: quarkus3-jvm-perf
+  labels:
+    app: quarkus3-jvm-perf
+spec:
+  to:
+    kind: Service
+    name: quarkus3-jvm-perf-svc
+  port:
+    targetPort: http
+
+# NOTE: deliberately no HorizontalPodAutoscaler here.
+# quarkus-perf ships one, but this is a throughput/latency benchmark: an HPA
+# would add replicas partway through a load run and make the measured
+# req/s and latency figures meaningless. Replicas are held at 1 so results
+# are attributable to a single, fixed-resource pod.
+
+# Made with Bob

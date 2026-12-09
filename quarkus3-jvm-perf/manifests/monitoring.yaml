@@ -1,0 +1,73 @@
+---
+# =============================================================================
+# quarkus3-jvm-perf — Prometheus monitoring
+#
+# Requires the Prometheus Operator (ServiceMonitor / PrometheusRule CRDs).
+# On OpenShift these ship with the cluster monitoring stack. On kind you must
+# install kube-prometheus-stack first, otherwise `kubectl apply` reports
+# "no matches for kind ServiceMonitor" and this file can simply be skipped.
+#
+#   kubectl apply -f manifests/monitoring.yaml
+#
+# Metrics are exposed at /q/metrics by quarkus-micrometer-registry-prometheus.
+# =============================================================================
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: quarkus3-jvm-perf
+  namespace: quarkus3-jvm-perf
+  labels:
+    app: quarkus3-jvm-perf
+spec:
+  selector:
+    matchLabels:
+      app: quarkus3-jvm-perf
+  endpoints:
+    - port: http
+      path: /q/metrics
+      interval: 15s
+      scheme: http
+---
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: quarkus3-jvm-perf-alerts
+  namespace: quarkus3-jvm-perf
+  labels:
+    app: quarkus3-jvm-perf
+spec:
+  groups:
+    - name: quarkus3-jvm-perf.rules
+      rules:
+        - alert: Quarkus3JvmPerfHeapPressure
+          expr: |
+            sum(jvm_memory_used_bytes{job="quarkus3-jvm-perf-svc",area="heap"})
+              / sum(jvm_memory_max_bytes{job="quarkus3-jvm-perf-svc",area="heap"}) > 0.9
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "quarkus3-jvm-perf heap above 90%"
+            description: "JVM heap has been over 90% utilised for 2 minutes; an OOM kill is likely."
+
+        - alert: Quarkus3JvmPerfHighErrorRate
+          expr: |
+            sum(rate(http_server_requests_seconds_count{job="quarkus3-jvm-perf-svc",outcome=~"SERVER_ERROR|CLIENT_ERROR"}[5m]))
+              / sum(rate(http_server_requests_seconds_count{job="quarkus3-jvm-perf-svc"}[5m])) > 0.05
+          for: 2m
+          labels:
+            severity: warning
+          annotations:
+            summary: "quarkus3-jvm-perf error rate above 5%"
+            description: "More than 5% of HTTP responses have been errors for 2 minutes."
+
+        - alert: Quarkus3JvmPerfDown
+          expr: up{job="quarkus3-jvm-perf-svc"} == 0
+          for: 1m
+          labels:
+            severity: critical
+          annotations:
+            summary: "quarkus3-jvm-perf is not being scraped"
+            description: "Prometheus cannot scrape the application; the pod may be down."
+
+# Made with Bob

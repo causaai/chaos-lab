@@ -1,0 +1,74 @@
+# =============================================================================
+# ShopFast Pricing Quote API — JVM mode image
+#
+# Multi-stage: the application is built with Maven inside the image, so no
+# local `mvn package` is required first and the image can never be built from
+# a stale target/ directory mid-demo.
+#
+# (A conventional Quarkus Dockerfile.jvm copies from target/quarkus-app. That
+# cannot work here: .dockerignore excludes target/ so the root Dockerfile gets
+# a small build context, which made the COPY fail with
+# '"/target/quarkus-app/quarkus": not found'.)
+#
+# Heap is deliberately capped at -Xmx256m so the unbounded quote cache drives
+# heap past the 80% alert threshold a few minutes after start. A heap dump is
+# written on OOM, although the in-application safety brake
+# (demo.load.heap-safety-ratio) should keep the JVM alive.
+#
+# Build:
+#   docker build -f src/main/docker/Dockerfile.jvm -t shopfast/pricing-quote:1.0.0 .
+#
+# Run (needs PostgreSQL for the co-located fruits application):
+#   docker network create shopfast
+#   docker run -d --name shopfast-pg --network shopfast \
+#     -e POSTGRES_DB=fruits -e POSTGRES_USER=fruits -e POSTGRES_PASSWORD=fruits postgres:15
+#   docker run --rm --network shopfast -p 8080:8080 \
+#     -e QUARKUS_DATASOURCE_JDBC_URL=jdbc:postgresql://shopfast-pg:5432/fruits \
+#     shopfast/pricing-quote:1.0.0
+# =============================================================================
+
+# ── Stage 1: Build ────────────────────────────────────────────────────────────
+FROM registry.access.redhat.com/ubi9/openjdk-21:1.21 AS builder
+
+USER root
+WORKDIR /build
+
+COPY pom.xml .
+RUN mvn -B -q -e -DskipTests dependency:go-offline || true
+
+COPY src ./src
+RUN mvn -B -DskipTests package
+
+# ── Stage 2: Runtime ─────────────────────────────────────────────────────────
+FROM registry.access.redhat.com/ubi9/openjdk-21-runtime:1.21
+
+ENV LANGUAGE='en_US:en'
+
+ENV JAVA_OPTS_APPEND="\
+    -Xmx256m \
+    -XX:+UseG1GC \
+    -XX:+HeapDumpOnOutOfMemoryError \
+    -XX:HeapDumpPath=/dumps/heapdump.hprof \
+    -Dfile.encoding=UTF-8"
+
+USER root
+RUN mkdir -p /dumps && chown -R 185:0 /dumps && chmod -R g=u /dumps
+USER 185
+
+WORKDIR /deployments
+
+COPY --from=builder /build/target/quarkus-app/lib/            /deployments/lib/
+COPY --from=builder /build/target/quarkus-app/app/            /deployments/app/
+COPY --from=builder /build/target/quarkus-app/quarkus/        /deployments/quarkus/
+COPY --from=builder /build/target/quarkus-app/quarkus-run.jar /deployments/quarkus-run.jar
+
+EXPOSE 8080
+
+# Shell form so $JAVA_OPTS_APPEND is expanded at runtime. The exec-form
+# ENTRYPOINT ["java","-jar",...] ignores it entirely: JAVA_OPTS_APPEND is a
+# convention of the UBI run-java.sh launcher, not of the JVM. With exec form
+# the heap settings below (and any JAVA_OPTS_APPEND set via ConfigMap) are
+# silently dropped and the JVM falls back to 25% of host RAM.
+ENTRYPOINT ["sh", "-c", "exec java $JAVA_OPTS_APPEND -jar /deployments/quarkus-run.jar"]
+
+# Made with Bob

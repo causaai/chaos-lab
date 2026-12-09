@@ -1,0 +1,78 @@
+# Hyperfoil benchmark: fixed load against the /fruits endpoint
+#
+# Consumed by scripts/run-load-test.sh, which supplies every parameter via -P
+# flags: PROTOCOL, HOST, PORT, LOAD_DURATION, WARMUP_DURATION,
+# WARMUP_PAUSE_DURATION, CONNECTIONS, THREADS
+#
+# Parameters use Hyperfoil's "!param NAME default" template tag (available
+# since Hyperfoil 0.18). Note this is NOT ${NAME} interpolation - Hyperfoil
+# does not expand that form and fails to parse the benchmark if you use it.
+# Everything after the space following the parameter name is the default, so
+# the file is also runnable standalone with no -P flags at all.
+#
+# Request shape mirrors the inline benchmark in
+# scripts/run-variable-load-multi-phase.sh so both load generators exercise
+# the application identically.
+name: fixed-load
+threads: !param THREADS 2
+
+http:
+  - protocol: !param PROTOCOL http
+    host: !param HOST localhost
+    port: !param PORT 8080
+    sharedConnections: !param CONNECTIONS 200
+    allowHttp2: false
+    useHttpCache: false
+
+ergonomics:
+  repeatCookies: false
+  userAgentFromSession: false
+
+phases:
+  # 1. Warm the JIT and fill connection pools. Results are discarded.
+  - warmup:
+      always:
+        users: !param CONNECTIONS 200
+        duration: !param WARMUP_DURATION 30s
+        maxDuration: !param WARMUP_DURATION 30s
+        scenario:
+          maxRequests: 1
+          maxSequences: 1
+          orderedSequences:
+            - getFruits:
+                - httpRequest:
+                    GET: /fruits
+                    timeout: 30s
+                    headers:
+                      accept: application/json
+
+  # 2. The measured phase. parse_hyperfoil_results() reads these numbers.
+  #
+  # startAfterStrict (rather than startAfter) waits for every warmup session
+  # to terminate, not merely for its duration to elapse, so no warmup traffic
+  # is still in flight while we measure.
+  #
+  # There is deliberately no separate pause phase here. Hyperfoil's "noop"
+  # phase parses a "duration" but ignores it - measured: a benchmark with a
+  # warmup(2s) + noop(8s) + main(2s) terminates in 4.06s, not 12s. So a
+  # wall-clock settle gap is not expressible, and a noop phase would only add
+  # the false impression of one. run-load-test.sh still passes
+  # -PWARMUP_PAUSE_DURATION; it is accepted and unused.
+  - main:
+      always:
+        users: !param CONNECTIONS 200
+        duration: !param LOAD_DURATION 180s
+        maxDuration: !param LOAD_DURATION 180s
+        startAfterStrict: warmup
+        scenario:
+          maxRequests: 1
+          maxSequences: 1
+          orderedSequences:
+            - getFruits:
+                - httpRequest:
+                    GET: /fruits
+                    timeout: 30s
+                    headers:
+                      accept: application/json
+
+# Made with Bob

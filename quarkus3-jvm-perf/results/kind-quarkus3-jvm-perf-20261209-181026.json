@@ -1,0 +1,27 @@
+{
+  "runtime": "quarkus3-jvm",
+  "scenario": "ootb",
+  "platform": "kind",
+  "namespace": "quarkus3-jvm-perf",
+  "image": "quarkus3-jvm-perf:1.0.0",
+  "timestamp": "2026-12-09T18:10:26+05:30",
+  "tests": {
+    "load_test": {
+      "tool": "hyperfoil-jbang",
+      "approach": "Same as original repository - JBang + Hyperfoil CLI",
+      "duration_s": 30,
+      "warmup_duration": "10s",
+      "cooldown_duration": "30s",
+      "connections": 20,
+      "threads": 2,
+      "requests_total": 786,
+      "requests_per_sec": 25.52,
+      "latency_mean_ms": 778.39,
+      "latency_p50_ms": 603.98,
+      "latency_p90_ms": 1110.00,
+      "latency_p99_ms": 5370.00,
+      "errors": 0,
+      "success_2xx": 766
+    }
+  }
+}

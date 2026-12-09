@@ -1,0 +1,6 @@
+org/acme/repository/FruitRepositoryTests.class
+com/shopfast/pricing/PricingQuoteCacheBoundednessTest.class
+org/acme/e2e/FruitControllerEndToEndTest.class
+org/acme/e2e/FruitControllerIT.class
+org/acme/rest/FruitControllerTests.class
+com/shopfast/pricing/PricingQuoteResourceTest.class

@@ -1,0 +1,9 @@
+-------------------------------------------------------------------------------
+Test set: com.shopfast.pricing.PricingQuoteCacheBoundednessTest
+-------------------------------------------------------------------------------
+Tests run: 1, Failures: 1, Errors: 0, Skipped: 0, Time elapsed: 7.119 s <<< FAILURE! -- in com.shopfast.pricing.PricingQuoteCacheBoundednessTest
+com.shopfast.pricing.PricingQuoteCacheBoundednessTest.cacheStaysBoundedAcrossRepeatedCarts -- Time elapsed: 0.467 s <<< FAILURE!
+org.opentest4j.AssertionFailedError: Quote cache grew to 10000 entries after 10000 requests across only 50 distinct carts. Expected at most 1000. The cache is unbounded: its key is not reusable across identical carts, so every request retains a new entry and the heap grows with traffic. ==> expected: <true> but was: <false>
+	at org.junit.jupiter.api.Assertions.assertTrue(Assertions.java:199)
+	at com.shopfast.pricing.PricingQuoteCacheBoundednessTest.cacheStaysBoundedAcrossRepeatedCarts(PricingQuoteCacheBoundednessTest.java:58)
+

@@ -1,0 +1,6 @@
+/home/joseph/projects/bobathon/chaos-lab/quarkus3-jvm-perf/src/test/java/com/shopfast/pricing/PricingQuoteCacheBoundednessTest.java
+/home/joseph/projects/bobathon/chaos-lab/quarkus3-jvm-perf/src/test/java/com/shopfast/pricing/PricingQuoteResourceTest.java
+/home/joseph/projects/bobathon/chaos-lab/quarkus3-jvm-perf/src/test/java/org/acme/e2e/FruitControllerEndToEndTest.java
+/home/joseph/projects/bobathon/chaos-lab/quarkus3-jvm-perf/src/test/java/org/acme/e2e/FruitControllerIT.java
+/home/joseph/projects/bobathon/chaos-lab/quarkus3-jvm-perf/src/test/java/org/acme/repository/FruitRepositoryTests.java
+/home/joseph/projects/bobathon/chaos-lab/quarkus3-jvm-perf/src/test/java/org/acme/rest/FruitControllerTests.java

@@ -1,0 +1,12 @@
+target/
+*.class
+.mvn/
+mvnw
+mvnw.cmd
+*.iml
+.idea/
+.DS_Store
+results/
+manifests/
+scripts/
+*.md

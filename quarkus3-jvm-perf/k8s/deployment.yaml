@@ -1,0 +1,135 @@
+---
+# =============================================================================
+# ShopFast Pricing Quote API — Deployment
+#
+# Demo sizing: the container is limited to 384Mi and the JVM to -Xmx256m
+# (see src/main/docker/Dockerfile.jvm), so the unbounded quote cache drives
+# heap past the 80% alert threshold roughly 3-5 minutes after start.
+#
+# NOTE ON PROBES — the livenessProbe is what makes the pod restart during the
+# incident, so that restart count becomes the before/after proof of the fix:
+#   leaking  -> heap pins at ~91%, probe fails, pod restarts repeatedly
+#   fixed    -> heap stays low, probe never fails, restart count stops climbing
+#
+# Timing matters. The probe must not fire before the Prometheus alert does,
+# or Causa is never triggered:
+#   ~43s   heap crosses 80%            (measured at 2.44 MB/s)
+#   ~55s   safety brake holds at ~91%, probe starts failing
+#   ~103s  QuarkusPerfHighHeapUsage fires (80% + for:1m)
+#   ~175s  probe hits failureThreshold 12 x 10s -> pod restarted
+# initialDelaySeconds=60 also keeps the probe quiet during JVM startup.
+#
+# NOTE ON THE DATABASE — this Maven module also contains the fruits benchmark
+# application (org.acme), which uses Hibernate ORM against PostgreSQL. The
+# module therefore needs a reachable database at startup even though the
+# pricing service itself is purely in-memory. Apply manifests/postgresql.yaml
+# into the same namespace before this.
+# =============================================================================
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: quarkus-perf
+  namespace: quarkus3-jvm-perf
+  labels:
+    app: quarkus-perf
+    application: quarkus-perf
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: quarkus-perf
+  template:
+    metadata:
+      labels:
+        app: quarkus-perf
+        application: quarkus-perf
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "/q/metrics"
+    spec:
+      containers:
+        - name: app
+          image: shopfast/pricing-quote:1.0.0
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          env:
+            - name: QUARKUS_PROFILE
+              value: "prod"
+            # Database for the co-located fruits benchmark (see note above)
+            - name: QUARKUS_DATASOURCE_JDBC_URL
+              value: "jdbc:postgresql://postgresql:5432/fruits"
+            - name: QUARKUS_DATASOURCE_USERNAME
+              value: "fruits"
+            - name: QUARKUS_DATASOURCE_PASSWORD
+              value: "fruits"
+            # No OTLP collector in the demo; stops the exporter retry spam
+            - name: OTEL_SDK_DISABLED
+              value: "true"
+            # Overrides the image default of -Xmx256m. A smaller heap reaches
+            # the 80% alert threshold sooner, which keeps the demo under two
+            # minutes. Container limit stays 384Mi, leaving non-heap headroom.
+            - name: JAVA_OPTS_APPEND
+              value: "-Xmx160m -XX:+UseG1GC -XX:+HeapDumpOnOutOfMemoryError -XX:HeapDumpPath=/dumps/heapdump.hprof"
+            # ── Demo knobs ───────────────────────────────────────────────────
+            - name: DEMO_LOAD_ENABLED
+              value: "true"
+            # Tuned so the incident reproduces fast on kind: 50 req/s x 50KB
+            # = 2.44 MB/s against a 160m heap (see JAVA_OPTS_APPEND below).
+            # Measured baseline is 24 MB, so 80% of 160m is crossed at ~43s and
+            # the alert (for: 1m) fires at ~1.7 min.
+            - name: DEMO_LOAD_INTERVAL
+              value: "1s"
+            - name: DEMO_LOAD_REQUESTS_PER_TICK
+              value: "50"
+            - name: DEMO_LOAD_PAYLOAD_KB
+              value: "50"
+            - name: DEMO_LOAD_HEAP_SAFETY_RATIO
+              value: "0.90"
+            - name: DEMO_METRICS_APPLICATION_TAG
+              value: "quarkus-perf"
+            # Heap ratio at which the liveness probe reports DOWN. Matches the
+            # safety brake, so the pod restarts once the leak has pinned heap.
+            - name: DEMO_LIVENESS_HEAP_FAIL_RATIO
+              value: "0.90"
+          resources:
+            requests:
+              memory: "384Mi"
+              cpu: "250m"
+            limits:
+              memory: "384Mi"
+              cpu: "1000m"
+          volumeMounts:
+            - name: dumps
+              mountPath: /dumps
+          livenessProbe:
+            httpGet:
+              path: /q/health/live
+              port: 8080
+            initialDelaySeconds: 60
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 12
+          readinessProbe:
+            httpGet:
+              path: /q/health/ready
+              port: 8080
+            initialDelaySeconds: 10
+            periodSeconds: 10
+            timeoutSeconds: 5
+            failureThreshold: 6
+          startupProbe:
+            httpGet:
+              path: /q/health/started
+              port: 8080
+            periodSeconds: 3
+            timeoutSeconds: 3
+            failureThreshold: 40
+      volumes:
+        - name: dumps
+          emptyDir: {}
+
+# Made with Bob

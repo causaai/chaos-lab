@@ -1,0 +1,55 @@
+---
+# =============================================================================
+# ShopFast Pricing Quote API — Prometheus alerting rule
+#
+# Requires the Prometheus Operator (PrometheusRule CRD). The alert is what
+# Causa receives to start the incident pipeline, so the labels and annotations
+# below are the routing surface: keep `severity` and `service` stable.
+#
+#   kubectl apply -f k8s/prometheus-rule.yaml
+#
+# The expression selects on the common Micrometer tag application="quarkus-perf",
+# which is contributed by com.shopfast.demo.MetricsCommonTags and configurable
+# via DEMO_METRICS_APPLICATION_TAG. Change one and you must change the other.
+# =============================================================================
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: quarkus-perf-heap
+  namespace: quarkus3-jvm-perf
+  labels:
+    app: quarkus-perf
+    application: quarkus-perf
+    prometheus: kube-prometheus
+    role: alert-rules
+spec:
+  groups:
+    - name: quarkus-perf.heap
+      rules:
+        - alert: QuarkusPerfHighHeapUsage
+          expr: |
+            sum(jvm_memory_used_bytes{application="quarkus-perf",area="heap"})
+              /
+            sum(jvm_memory_max_bytes{application="quarkus-perf",area="heap"})
+              > 0.80
+          for: 1m
+          labels:
+            severity: critical
+            service: quarkus-perf
+            application: quarkus-perf
+            team: checkout
+            component: pricing-quote-api
+          annotations:
+            summary: "Pricing Quote API heap usage above 80%"
+            description: >-
+              JVM heap for application=quarkus-perf has been above 80% of its
+              maximum for more than 1 minute and is still climbing. Checkout
+              pricing quotes are at risk; if heap reaches 100% the pod will be
+              OOM-killed and checkout will fail. Inspect
+              pricing_quote_cache_entries and pricing_quote_cache_bytes to see
+              whether retained quotes are growing without bound, and correlate
+              the start of the ramp with the most recent deployment.
+            runbook_url: "https://github.com/shopfast/runbooks/blob/main/pricing-quote-api/high-heap.md"
+            dashboard_url: "https://grafana.shopfast.internal/d/quarkus-perf/pricing-quote-api"
+
+# Made with Bob

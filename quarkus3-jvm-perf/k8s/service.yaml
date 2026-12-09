@@ -1,0 +1,26 @@
+---
+# =============================================================================
+# ShopFast Pricing Quote API — Service
+#
+# The port is named "http" so a Prometheus Operator ServiceMonitor can select
+# it by name; the scrape annotations on the Deployment cover plain Prometheus.
+# =============================================================================
+apiVersion: v1
+kind: Service
+metadata:
+  name: quarkus-perf
+  namespace: quarkus3-jvm-perf
+  labels:
+    app: quarkus-perf
+    application: quarkus-perf
+spec:
+  type: ClusterIP
+  ports:
+    - name: http
+      port: 8080
+      targetPort: 8080
+      protocol: TCP
+  selector:
+    app: quarkus-perf
+
+# Made with Bob
