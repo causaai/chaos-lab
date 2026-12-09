@@ -1,0 +1,546 @@
+[
+  {
+    "cluster_name": "default",
+    "experiment_type": "container",
+    "kubernetes_objects": [
+      {
+        "type": "deployment",
+        "name": "quarkus3-jvm-ootb",
+        "namespace": "quarkus-perf-benchmark",
+        "containers": [
+          {
+            "container_image_name": "quay.io/joseph_cho_n/spring-quarkus-perf-quarkus3-jvm:v1.0",
+            "container_name": "app",
+            "recommendations": {
+              "version": "1.0",
+              "notifications": {
+                "111000": {
+                  "type": "info",
+                  "message": "Recommendations Are Available",
+                  "code": 111000
+                }
+              },
+              "data": {
+                "2026-12-09T16:40:56.000Z": {
+                  "notifications": {
+                    "111101": {
+                      "type": "info",
+                      "message": "Short Term Recommendations Available",
+                      "code": 111101
+                    },
+                    "111102": {
+                      "type": "info",
+                      "message": "Medium Term Recommendations Available",
+                      "code": 111102
+                    }
+                  },
+                  "monitoring_end_time": "2026-12-09T16:40:56.000Z",
+                  "current": {
+                    "replicas": 2,
+                    "requests": {
+                      "cpu": {
+                        "amount": 0.5,
+                        "format": "cores"
+                      },
+                      "memory": {
+                        "amount": 5.36870912E8,
+                        "format": "bytes"
+                      }
+                    },
+                    "limits": {
+                      "cpu": {
+                        "amount": 0.5,
+                        "format": "cores"
+                      },
+                      "memory": {
+                        "amount": 5.36870912E8,
+                        "format": "bytes"
+                      }
+                    }
+                  },
+                  "recommendation_terms": {
+                    "short_term": {
+                      "duration_in_hours": 24.0,
+                      "notifications": {
+                        "112101": {
+                          "type": "info",
+                          "message": "Cost Recommendations Available",
+                          "code": 112101
+                        },
+                        "112102": {
+                          "type": "info",
+                          "message": "Performance Recommendations Available",
+                          "code": 112102
+                        },
+                        "321001": {
+                          "type": "notice",
+                          "message": "Pod count is derived from CPU usage metric data",
+                          "code": 321001
+                        }
+                      },
+                      "metrics_info": {
+                        "pod_count": {
+                          "avg": 1,
+                          "min": 1,
+                          "max": 4
+                        }
+                      },
+                      "monitoring_start_time": "2026-12-08T16:40:56.000Z",
+                      "recommendation_engines": {
+                        "cost": {
+                          "pods_count": 4,
+                          "confidence_level": 0.0,
+                          "config": {
+                            "requests": {
+                              "cpu": {
+                                "amount": 0.005779901546622607,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 7.545225216E8,
+                                "format": "bytes"
+                              }
+                            },
+                            "limits": {
+                              "cpu": {
+                                "amount": 0.005779901546622607,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 7.545225216E8,
+                                "format": "bytes"
+                              }
+                            }
+                          },
+                          "variation": {
+                            "requests": {
+                              "cpu": {
+                                "amount": -0.4942200984533774,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 2.1765160960000002E8,
+                                "format": "bytes"
+                              }
+                            },
+                            "limits": {
+                              "cpu": {
+                                "amount": -0.4942200984533774,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 2.1765160960000002E8,
+                                "format": "bytes"
+                              }
+                            }
+                          },
+                          "notifications": {
+                            "324005": {
+                              "type": "notice",
+                              "message": "Workload is under-provisioned wrt MEMORY REQUESTS",
+                              "code": 324005
+                            },
+                            "324007": {
+                              "type": "notice",
+                              "message": "Workload is under-provisioned wrt MEMORY LIMITS",
+                              "code": 324007
+                            },
+                            "323009": {
+                              "type": "notice",
+                              "message": "Workload is over-provisioned wrt CPU LIMITS",
+                              "code": 323009
+                            },
+                            "323007": {
+                              "type": "notice",
+                              "message": "Workload is over-provisioned wrt CPU REQUESTS",
+                              "code": 323007
+                            }
+                          }
+                        },
+                        "performance": {
+                          "pods_count": 4,
+                          "confidence_level": 0.0,
+                          "config": {
+                            "requests": {
+                              "cpu": {
+                                "amount": 5.916693830833856,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 7.545225216E8,
+                                "format": "bytes"
+                              }
+                            },
+                            "limits": {
+                              "cpu": {
+                                "amount": 5.916693830833856,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 7.545225216E8,
+                                "format": "bytes"
+                              }
+                            }
+                          },
+                          "variation": {
+                            "requests": {
+                              "cpu": {
+                                "amount": 5.416693830833856,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 2.1765160960000002E8,
+                                "format": "bytes"
+                              }
+                            },
+                            "limits": {
+                              "cpu": {
+                                "amount": 5.416693830833856,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 2.1765160960000002E8,
+                                "format": "bytes"
+                              }
+                            }
+                          },
+                          "notifications": {
+                            "324005": {
+                              "type": "notice",
+                              "message": "Workload is under-provisioned wrt MEMORY REQUESTS",
+                              "code": 324005
+                            },
+                            "324007": {
+                              "type": "notice",
+                              "message": "Workload is under-provisioned wrt MEMORY LIMITS",
+                              "code": 324007
+                            },
+                            "323008": {
+                              "type": "notice",
+                              "message": "Workload is under-provisioned wrt CPU LIMITS",
+                              "code": 323008
+                            },
+                            "323006": {
+                              "type": "notice",
+                              "message": "Workload is under-provisioned wrt CPU REQUESTS",
+                              "code": 323006
+                            }
+                          }
+                        }
+                      },
+                      "plots": {
+                        "datapoints": 4,
+                        "plots_data": {
+                          "2026-12-08T22:40:56.000Z": {
+                            "cpuUsage": {
+                              "min": 0.0,
+                              "q1": 0.0,
+                              "median": 0.005050125717232826,
+                              "q3": 0.007734399282725558,
+                              "max": 0.8995366634966715,
+                              "format": "cores"
+                            },
+                            "memoryUsage": {
+                              "min": 0.0,
+                              "q1": 0.0,
+                              "median": 2.09661952E8,
+                              "q3": 2.18124288E8,
+                              "max": 2.72953344E8,
+                              "format": "bytes"
+                            }
+                          },
+                          "2026-12-09T04:40:56.000Z": {
+                            "cpuUsage": {
+                              "min": 0.002249777705925441,
+                              "q1": 0.004177303724427199,
+                              "median": 0.0052267887860892,
+                              "q3": 0.006969353304802383,
+                              "max": 2.1614218643665604,
+                              "format": "cores"
+                            },
+                            "memoryUsage": {
+                              "min": 2.19553792E8,
+                              "q1": 2.22838784E8,
+                              "median": 2.2607872E8,
+                              "q3": 2.26881536E8,
+                              "max": 3.60329216E8,
+                              "format": "bytes"
+                            }
+                          },
+                          "2026-12-09T10:40:56.000Z": {
+                            "cpuUsage": {
+                              "min": 0.0023467338545351568,
+                              "q1": 0.004375764426282111,
+                              "median": 0.005662175168431641,
+                              "q3": 0.009913005397110033,
+                              "max": 7.024918492436642,
+                              "format": "cores"
+                            },
+                            "memoryUsage": {
+                              "min": 0.0,
+                              "q1": 3.5293184E8,
+                              "median": 3.5524608E8,
+                              "q3": 4.03869696E8,
+                              "max": 4.745371648E8,
+                              "format": "bytes"
+                            }
+                          },
+                          "2026-12-09T16:40:56.000Z": {
+                            "cpuUsage": {
+                              "min": 0.0,
+                              "q1": 0.003717935192156981,
+                              "median": 0.0044285139269067695,
+                              "q3": 0.006107802949583071,
+                              "max": 4.509456703853898,
+                              "format": "cores"
+                            },
+                            "memoryUsage": {
+                              "min": 0.0,
+                              "q1": 4.03828736E8,
+                              "median": 4.03984384E8,
+                              "q3": 4.04099072E8,
+                              "max": 6.28768768E8,
+                              "format": "bytes"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "medium_term": {
+                      "duration_in_hours": 168.0,
+                      "notifications": {
+                        "112101": {
+                          "type": "info",
+                          "message": "Cost Recommendations Available",
+                          "code": 112101
+                        },
+                        "112102": {
+                          "type": "info",
+                          "message": "Performance Recommendations Available",
+                          "code": 112102
+                        },
+                        "321001": {
+                          "type": "notice",
+                          "message": "Pod count is derived from CPU usage metric data",
+                          "code": 321001
+                        }
+                      },
+                      "metrics_info": {
+                        "pod_count": {
+                          "avg": 1,
+                          "min": 1,
+                          "max": 4
+                        }
+                      },
+                      "monitoring_start_time": "2026-12-02T16:40:56.000Z",
+                      "recommendation_engines": {
+                        "cost": {
+                          "pods_count": 4,
+                          "confidence_level": 0.0,
+                          "config": {
+                            "requests": {
+                              "cpu": {
+                                "amount": 0.0048565416853514195,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 7.545225216E8,
+                                "format": "bytes"
+                              }
+                            },
+                            "limits": {
+                              "cpu": {
+                                "amount": 0.0048565416853514195,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 7.545225216E8,
+                                "format": "bytes"
+                              }
+                            }
+                          },
+                          "variation": {
+                            "requests": {
+                              "cpu": {
+                                "amount": -0.49514345831464857,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 2.1765160960000002E8,
+                                "format": "bytes"
+                              }
+                            },
+                            "limits": {
+                              "cpu": {
+                                "amount": -0.49514345831464857,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 2.1765160960000002E8,
+                                "format": "bytes"
+                              }
+                            }
+                          },
+                          "notifications": {
+                            "324005": {
+                              "type": "notice",
+                              "message": "Workload is under-provisioned wrt MEMORY REQUESTS",
+                              "code": 324005
+                            },
+                            "324007": {
+                              "type": "notice",
+                              "message": "Workload is under-provisioned wrt MEMORY LIMITS",
+                              "code": 324007
+                            },
+                            "323009": {
+                              "type": "notice",
+                              "message": "Workload is over-provisioned wrt CPU LIMITS",
+                              "code": 323009
+                            },
+                            "323007": {
+                              "type": "notice",
+                              "message": "Workload is over-provisioned wrt CPU REQUESTS",
+                              "code": 323007
+                            }
+                          }
+                        },
+                        "performance": {
+                          "pods_count": 4,
+                          "confidence_level": 0.0,
+                          "config": {
+                            "requests": {
+                              "cpu": {
+                                "amount": 3.3657960210657945,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 7.545225216E8,
+                                "format": "bytes"
+                              }
+                            },
+                            "limits": {
+                              "cpu": {
+                                "amount": 3.3657960210657945,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 7.545225216E8,
+                                "format": "bytes"
+                              }
+                            }
+                          },
+                          "variation": {
+                            "requests": {
+                              "cpu": {
+                                "amount": 2.8657960210657945,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 2.1765160960000002E8,
+                                "format": "bytes"
+                              }
+                            },
+                            "limits": {
+                              "cpu": {
+                                "amount": 2.8657960210657945,
+                                "format": "cores"
+                              },
+                              "memory": {
+                                "amount": 2.1765160960000002E8,
+                                "format": "bytes"
+                              }
+                            }
+                          },
+                          "notifications": {
+                            "324005": {
+                              "type": "notice",
+                              "message": "Workload is under-provisioned wrt MEMORY REQUESTS",
+                              "code": 324005
+                            },
+                            "324007": {
+                              "type": "notice",
+                              "message": "Workload is under-provisioned wrt MEMORY LIMITS",
+                              "code": 324007
+                            },
+                            "323008": {
+                              "type": "notice",
+                              "message": "Workload is under-provisioned wrt CPU LIMITS",
+                              "code": 323008
+                            },
+                            "323006": {
+                              "type": "notice",
+                              "message": "Workload is under-provisioned wrt CPU REQUESTS",
+                              "code": 323006
+                            }
+                          }
+                        }
+                      },
+                      "plots": {
+                        "datapoints": 7,
+                        "plots_data": {
+                          "2026-12-03T16:40:56.000Z": {},
+                          "2026-12-04T16:40:56.000Z": {},
+                          "2026-12-05T16:40:56.000Z": {},
+                          "2026-12-06T16:40:56.000Z": {},
+                          "2026-12-07T16:40:56.000Z": {},
+                          "2026-12-08T16:40:56.000Z": {
+                            "cpuUsage": {
+                              "min": 0.0,
+                              "q1": 0.0,
+                              "median": 0.0,
+                              "q3": 0.0,
+                              "max": 0.0,
+                              "format": ""
+                            },
+                            "memoryUsage": {
+                              "min": 0.0,
+                              "q1": 0.0,
+                              "median": 0.0,
+                              "q3": 0.0,
+                              "max": 0.0,
+                              "format": ""
+                            }
+                          },
+                          "2026-12-09T16:40:56.000Z": {
+                            "cpuUsage": {
+                              "min": 0.0,
+                              "q1": 0.0038690094219500345,
+                              "median": 0.005050125717232826,
+                              "q3": 0.007700201207243487,
+                              "max": 7.024918492436642,
+                              "format": "cores"
+                            },
+                            "memoryUsage": {
+                              "min": 0.0,
+                              "q1": 2.19840512E8,
+                              "median": 2.27332096E8,
+                              "q3": 4.03841024E8,
+                              "max": 6.28768768E8,
+                              "format": "bytes"
+                            }
+                          }
+                        }
+                      }
+                    },
+                    "long_term": {
+                      "duration_in_hours": 360.0,
+                      "notifications": {
+                        "120001": {
+                          "type": "info",
+                          "message": "There is not enough data available to generate a recommendation.",
+                          "code": 120001
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        ]
+      }
+    ],
+    "version": "v3.0",
+    "experiment_name": "monitor_quarkus3_jvm_ootb"
+  }
+]

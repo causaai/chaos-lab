@@ -1,0 +1,167 @@
+---
+# Template for application deployment
+# Variables to replace:
+#   {{RUNTIME}}        - Runtime name (e.g., quarkus3-jvm, spring4-jvm)
+#   {{SCENARIO}}       - Scenario name (ootb or tuned)
+#   {{IMAGE}}          - Full container image path
+#   {{CONTAINER_NAME}} - Container name (default: app)
+#   {{JAVA_OPTS}}      - JVM options
+#   {{CPU_REQ}}        - CPU request
+#   {{CPU_LIM}}        - CPU limit
+#   {{MEM_REQ}}        - Memory request
+#   {{MEM_LIM}}        - Memory limit
+#   {{METRICS_PATH}}   - Metrics endpoint path (/q/metrics for Quarkus, /actuator/prometheus for Spring)
+#   {{LIVE_PATH}}      - Liveness probe path
+#   {{READY_PATH}}     - Readiness probe path
+#   {{STARTED_PATH}}   - Startup probe path
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{RUNTIME}}-{{SCENARIO}}
+  labels:
+    app: {{RUNTIME}}-{{SCENARIO}}
+    runtime: {{RUNTIME}}
+    scenario: {{SCENARIO}}
+spec:
+  ports:
+  - port: 8080
+    targetPort: 8080
+    name: http
+  selector:
+    app: {{RUNTIME}}-{{SCENARIO}}
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{RUNTIME}}-{{SCENARIO}}
+  labels:
+    app: {{RUNTIME}}-{{SCENARIO}}
+    runtime: {{RUNTIME}}
+    scenario: {{SCENARIO}}
+spec:
+  to:
+    kind: Service
+    name: {{RUNTIME}}-{{SCENARIO}}
+  port:
+    targetPort: http
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{RUNTIME}}-{{SCENARIO}}
+  labels:
+    app: {{RUNTIME}}-{{SCENARIO}}
+    runtime: {{RUNTIME}}
+    scenario: {{SCENARIO}}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: {{RUNTIME}}-{{SCENARIO}}
+  template:
+    metadata:
+      labels:
+        app: {{RUNTIME}}-{{SCENARIO}}
+        runtime: {{RUNTIME}}
+        scenario: {{SCENARIO}}
+      annotations:
+        prometheus.io/scrape: "true"
+        prometheus.io/port: "8080"
+        prometheus.io/path: "{{METRICS_PATH}}"
+    spec:
+      containers:
+      - name: {{CONTAINER_NAME}}
+        image: {{IMAGE}}
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 8080
+          name: http
+          protocol: TCP
+        env:
+        - name: JAVA_OPTS
+          value: "{{JAVA_OPTS}}"
+        - name: QUARKUS_PROFILE
+          value: "prod"
+        # The project PostgreSQL image (quarkus-postgres) is SCLorg
+        # postgresql-13 and reports 13.7.0, but this application's
+        # persistence unit declares a minimum database version of 14.0.0.
+        # Hibernate's version check is FATAL at startup - without this the
+        # container exits 1 immediately and CrashLoopBackOffs.
+        # Verified: the benchmark's read path works correctly against 13.7.
+        # Remove this once the database image moves to 14+.
+        - name: QUARKUS_HIBERNATE_ORM_DATABASE_VERSION_CHECK_ENABLED
+          value: "false"
+        - name: QUARKUS_DATASOURCE_JDBC_URL
+          value: "jdbc:postgresql://postgresql:5432/fruits"
+        - name: QUARKUS_DATASOURCE_USERNAME
+          value: "fruits"
+        - name: QUARKUS_DATASOURCE_PASSWORD
+          value: "fruits"
+        - name: SPRING_DATASOURCE_URL
+          value: "jdbc:postgresql://postgresql:5432/fruits"
+        - name: SPRING_DATASOURCE_USERNAME
+          value: "fruits"
+        - name: SPRING_DATASOURCE_PASSWORD
+          value: "fruits"
+        resources:
+          requests:
+            memory: "{{MEM_REQ}}"
+            cpu: "{{CPU_REQ}}"
+          limits:
+            memory: "{{MEM_LIM}}"
+            cpu: "{{CPU_LIM}}"
+        # Probe tolerances are deliberately loose.
+        #
+        # This is a saturation benchmark: the OOTB scenario drives 200
+        # concurrent connections against a 500m CPU limit, which pushes
+        # request latency into the seconds. Stock 3s/3-failure probes cannot
+        # get a reply under that load, so the kubelet SIGTERMs the pod and
+        # restarts the very process being measured, and readiness failures
+        # pull it out of the Service endpoints mid-run.
+        #
+        # These settings tolerate ~5 minutes of unresponsiveness - longer
+        # than any single load phase - while still recycling a genuinely
+        # hung JVM.
+        livenessProbe:
+          httpGet:
+            path: {{LIVE_PATH}}
+            port: 8080
+          initialDelaySeconds: 30
+          periodSeconds: 15
+          timeoutSeconds: 10
+          failureThreshold: 20
+        readinessProbe:
+          httpGet:
+            path: {{READY_PATH}}
+            port: 8080
+          initialDelaySeconds: 5
+          periodSeconds: 10
+          timeoutSeconds: 10
+          failureThreshold: 30
+        startupProbe:
+          httpGet:
+            path: {{STARTED_PATH}}
+            port: 8080
+          initialDelaySeconds: 0
+          periodSeconds: 2
+          timeoutSeconds: 5
+          failureThreshold: 90
+---
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{RUNTIME}}-{{SCENARIO}}
+  labels:
+    app: {{RUNTIME}}-{{SCENARIO}}
+    runtime: {{RUNTIME}}
+    scenario: {{SCENARIO}}
+spec:
+  selector:
+    matchLabels:
+      app: {{RUNTIME}}-{{SCENARIO}}
+  endpoints:
+  - port: http
+    path: {{METRICS_PATH}}
+    interval: 30s
+    scheme: http

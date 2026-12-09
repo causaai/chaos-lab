@@ -1,0 +1,104 @@
+---
+# PostgreSQL for the benchmark - used on BOTH kind and OpenShift.
+#
+# Both platforms run the same image, pulled from the project registry
+# (quay.io/<user>/quarkus-postgres), so the database under test is identical
+# everywhere. That image is SCLorg-based, which drives three choices here:
+#
+#   - POSTGRESQL_* env vars, not the official image's POSTGRES_*
+#   - data directory /var/lib/pgsql/data, not /var/lib/postgresql/data
+#   - init scripts are sourced from /opt/app-root/src/postgresql-start and
+#     must be *.sh, so the postgres-initdb ConfigMap carries both the SQL and
+#     the postgres-seed.sh wrapper that loads it
+#
+# It also tolerates the arbitrary UID that OpenShift's restricted-v2 SCC
+# assigns, which the official postgres image does not.
+#
+# Variables replaced by run-benchmark.sh:
+#   {{POSTGRES_IMAGE}}  - full image reference including tag
+#   {{PG_CPU_REQ}}      - CPU request
+#   {{PG_CPU_LIM}}      - CPU limit
+#   {{PG_MEM_REQ}}      - Memory request
+#   {{PG_MEM_LIM}}      - Memory limit
+
+apiVersion: v1
+kind: Service
+metadata:
+  name: postgresql
+  labels:
+    app: postgresql
+spec:
+  ports:
+  - port: 5432
+    targetPort: 5432
+    name: postgresql
+  selector:
+    app: postgresql
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: postgresql
+  labels:
+    app: postgresql
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: postgresql
+  template:
+    metadata:
+      labels:
+        app: postgresql
+    spec:
+      containers:
+      - name: postgresql
+        image: {{POSTGRES_IMAGE}}
+        # Always pull so the benchmark runs the published image rather than a
+        # stale local copy of the same tag.
+        imagePullPolicy: Always
+        ports:
+        - containerPort: 5432
+          name: postgresql
+        env:
+        - name: POSTGRESQL_DATABASE
+          value: "fruits"
+        - name: POSTGRESQL_USER
+          value: "fruits"
+        - name: POSTGRESQL_PASSWORD
+          value: "fruits"
+        - name: POSTGRESQL_ADMIN_PASSWORD
+          value: "fruits"
+        volumeMounts:
+        - name: initdb
+          mountPath: /opt/app-root/src/postgresql-start
+        - name: data
+          mountPath: /var/lib/pgsql/data
+        resources:
+          requests:
+            memory: "{{PG_MEM_REQ}}"
+            cpu: "{{PG_CPU_REQ}}"
+          limits:
+            memory: "{{PG_MEM_LIM}}"
+            cpu: "{{PG_CPU_LIM}}"
+        readinessProbe:
+          exec:
+            command: ["pg_isready", "-U", "fruits", "-d", "fruits"]
+          initialDelaySeconds: 5
+          periodSeconds: 5
+          timeoutSeconds: 3
+          failureThreshold: 24
+        livenessProbe:
+          exec:
+            command: ["pg_isready", "-U", "fruits", "-d", "fruits"]
+          initialDelaySeconds: 60
+          periodSeconds: 15
+          timeoutSeconds: 5
+          failureThreshold: 10
+      volumes:
+      - name: initdb
+        configMap:
+          name: postgres-initdb
+          defaultMode: 0755
+      - name: data
+        emptyDir: {}
