@@ -1,0 +1,40 @@
+{
+  "metadata": {
+    "runtime": "quarkus3-jvm",
+    "scenario": "ootb",
+    "iteration": 1,
+    "platform": "openshift",
+    "namespace": "quarkus-perf-benchmark",
+    "image": "quay.io/joseph_cho_n/spring-quarkus-perf-quarkus3-jvm:v1.0",
+    "endpoint": "http://quarkus3-jvm-ootb-quarkus-perf-benchmark.apps.perf.cp.fyre.ibm.com",
+    "java_version": "21",
+    "quarkus_version": "3.34.3",
+    "spring_boot_version": "4.0.0",
+    "java_opts": " ",
+    "cpu_request": "500m",
+    "cpu_limit": "500m",
+    "memory_request": "512Mi",
+    "memory_limit": "512Mi",
+    "timestamp": "2026-12-09T16:38:11Z"
+  },
+  "tests": {
+    "load_test": {
+      "tool": "hyperfoil-jbang",
+      "approach": "Same as original repository - JBang + Hyperfoil CLI",
+      "duration_s": 120,
+      "warmup_duration": "30s",
+      "cooldown_duration": "30s",
+      "connections": 400,
+      "threads": 2,
+      "target_url": "http://quarkus3-jvm-ootb-quarkus-perf-benchmark.apps.perf.cp.fyre.ibm.com:80",
+      "requests_total": 13037,
+      "requests_per_sec": 106.35,
+      "latency_mean_ms": 3730.000,
+      "latency_p50_ms": 3200.000,
+      "latency_p90_ms": 6040.000,
+      "latency_p99_ms": 9260.000,
+      "errors": 0,
+      "success_2xx": 13037
+    }
+  }
+}
