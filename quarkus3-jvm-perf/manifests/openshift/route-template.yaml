@@ -1,0 +1,30 @@
+---
+# ============================================================================
+# OpenShift Route (OpenShift only)
+# ============================================================================
+# route.openshift.io/v1 does not exist on Kind / vanilla Kubernetes. Applying
+# this file there fails with:
+#   error: resource mapping not found for kind "Route" ...
+#   ensure CRDs are installed first
+#
+# Kind users should reach the Service with `kubectl port-forward` instead --
+# see the Kind section of README.md.
+#
+# Variables to replace:
+#   {{RUNTIME}}   - Runtime name (e.g., quarkus3-jvm)
+#   {{SCENARIO}}  - Scenario name (ootb or tuned)
+
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  name: {{RUNTIME}}-{{SCENARIO}}
+  labels:
+    app: {{RUNTIME}}-{{SCENARIO}}
+    runtime: {{RUNTIME}}
+    scenario: {{SCENARIO}}
+spec:
+  to:
+    kind: Service
+    name: {{RUNTIME}}-{{SCENARIO}}
+  port:
+    targetPort: http

@@ -1,0 +1,37 @@
+---
+# ============================================================================
+# Prometheus Operator ServiceMonitor (requires the Prometheus Operator CRDs)
+# ============================================================================
+# monitoring.coreos.com/v1 ships with OpenShift's built-in monitoring stack
+# but is absent from a default Kind cluster, so applying this file to Kind
+# fails with:
+#   error: resource mapping not found for kind "ServiceMonitor" ...
+#
+# On OpenShift, scraping an application namespace additionally requires
+# user-workload monitoring to be enabled. The Deployment also carries
+# prometheus.io/* annotations, so an annotation-based Prometheus (the usual
+# setup on Kind) can scrape it without this resource.
+#
+# Variables to replace:
+#   {{RUNTIME}}       - Runtime name (e.g., quarkus3-jvm)
+#   {{SCENARIO}}      - Scenario name (ootb or tuned)
+#   {{METRICS_PATH}}  - Metrics endpoint path (/q/metrics for Quarkus,
+#                       /actuator/prometheus for Spring)
+
+apiVersion: monitoring.coreos.com/v1
+kind: ServiceMonitor
+metadata:
+  name: {{RUNTIME}}-{{SCENARIO}}
+  labels:
+    app: {{RUNTIME}}-{{SCENARIO}}
+    runtime: {{RUNTIME}}
+    scenario: {{SCENARIO}}
+spec:
+  selector:
+    matchLabels:
+      app: {{RUNTIME}}-{{SCENARIO}}
+  endpoints:
+  - port: http
+    path: {{METRICS_PATH}}
+    interval: 30s
+    scheme: http
