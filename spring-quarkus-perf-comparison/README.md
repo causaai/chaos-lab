@@ -23,22 +23,34 @@ Images (pulled onto the Kind node on the first run, then reused):
 - Docker (running), [kind](https://kind.sigs.k8s.io/docs/user/quick-start/#installation) and `kubectl`
 - Internet access to `quay.io` on the first run
 
-You don't need to create the cluster: `run-test.sh` uses the Kind cluster
-`quarkus3-jvm-perf` if it exists and creates it if it doesn't. It also pulls
-any missing images onto the cluster before deploying, so the first run on a
-new machine takes a few extra minutes; later runs reuse the cluster and images.
+You don't need to create a cluster: `run-test.sh` uses an existing Kind
+cluster and creates one only if there is none. It also pulls any missing
+images onto the cluster before deploying, so the first run on a new cluster
+takes a few extra minutes; later runs reuse the cluster and images.
 
-| Situation | What `run-test.sh` does |
+Which cluster it uses (from `kind get clusters`):
+
+| Situation | Cluster used |
 |---|---|
-| No cluster named `quarkus3-jvm-perf` | Creates it (`kind create cluster --name quarkus3-jvm-perf`) |
-| Cluster exists, but your kubeconfig has no entry for it | Restores the entry (`kind export kubeconfig`) |
-| Cluster exists | Uses it |
-| Cluster exists but its node is stopped | Stops with the `docker start ...` command to run |
+| `KIND_CLUSTER=<name>` is set | That one (created if it doesn't exist) |
+| `quarkus3-jvm-perf` exists | `quarkus3-jvm-perf` |
+| Other Kind clusters exist, e.g. `causa-rca` | The first one listed |
+| No Kind cluster at all | A new one, created as `quarkus3-jvm-perf` |
 
-The script always talks to that cluster (`--context kind-quarkus3-jvm-perf`),
+The script prints the cluster it picked (and lists the others) and records it
+in each run's `params.env`. To pick a different one:
+`KIND_CLUSTER=causa-rca ./run-test.sh`.
+
+Kubeconfig entries alone don't count: an entry such as `kind-causa-rca` left
+over from a deleted cluster is ignored. If a cluster exists but your
+kubeconfig has no entry for it, the script restores the entry
+(`kind export kubeconfig`). If the cluster's node is stopped, it stops and
+prints the `docker start ...` command to run.
+
+The script always talks to the chosen cluster (`--context kind-<cluster>`),
 whatever your current kubectl context is, and leaves your current context as
-it was. Set `KIND_CLUSTER=<name>` to use or create a different Kind cluster,
-e.g. `KIND_CLUSTER=perf2 ./run-test.sh`.
+it was. The commands below use `kind-<cluster>`; replace `<cluster>` with the
+name the script printed, e.g. `kind-quarkus3-jvm-perf`.
 
 ## Run a test
 
@@ -164,8 +176,8 @@ also prints a warning when the output contains an `Errors:` section.
 ## Watch from another terminal
 
 ```bash
-kubectl --context kind-quarkus3-jvm-perf -n spring-quarkus-perf-comparison get pods -w
-kubectl --context kind-quarkus3-jvm-perf -n spring-quarkus-perf-comparison logs -f job/hyperfoil-load
+kubectl --context kind-<cluster> -n spring-quarkus-perf-comparison get pods -w
+kubectl --context kind-<cluster> -n spring-quarkus-perf-comparison logs -f job/hyperfoil-load
 ```
 
 ## Good to know
@@ -173,7 +185,7 @@ kubectl --context kind-quarkus3-jvm-perf -n spring-quarkus-perf-comparison logs 
 - **Warm vs cold JVM:** PostgreSQL and Quarkus keep running between runs, so a
   second run hits an already warmed-up JVM and shows much lower latency. For a
   cold-start run, delete the namespace first (below).
-- **Without the script:** `kubectl --context kind-quarkus3-jvm-perf apply -f deployment.yaml`
+- **Without the script:** `kubectl --context kind-<cluster> apply -f deployment.yaml`
   also runs the test, using the benchmark and parameters of the last
   `run-test.sh` run (or the built-in defaults if it never ran). The console
   output is then only visible with `kubectl logs -f`, and nothing is saved -
@@ -197,8 +209,9 @@ kubectl --context kind-quarkus3-jvm-perf -n spring-quarkus-perf-comparison logs 
 
 ```bash
 # Remove the test resources, keep the cluster (and its pulled images)
-kubectl --context kind-quarkus3-jvm-perf delete namespace spring-quarkus-perf-comparison
+kubectl --context kind-<cluster> delete namespace spring-quarkus-perf-comparison
 
-# Or remove the whole Kind cluster
-kind delete cluster --name quarkus3-jvm-perf
+# Or remove the whole Kind cluster - only if it's used just for this test.
+# A shared cluster (e.g. causa-rca) would lose everything else running on it.
+kind delete cluster --name <cluster>
 ```

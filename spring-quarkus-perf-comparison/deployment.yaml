@@ -19,19 +19,24 @@
 # The three images are pulled by the Kind node on first use
 # (imagePullPolicy: IfNotPresent); images already on the node are reused.
 #
-# Usage - always pin the Kind context so this never lands on another cluster.
-# Create the cluster first if needed (run-test.sh does this automatically):
-#   kind create cluster --name quarkus3-jvm-perf
-#   kubectl --context kind-quarkus3-jvm-perf apply -f deployment.yaml
-#   kubectl --context kind-quarkus3-jvm-perf -n spring-quarkus-perf-comparison get pods
-#   kubectl --context kind-quarkus3-jvm-perf -n spring-quarkus-perf-comparison logs -f job/hyperfoil-load
+# Which cluster: any existing Kind cluster works (quarkus3-jvm-perf, causa-rca,
+# ...). Only if there is none, create one called quarkus3-jvm-perf.
+# run-test.sh makes this choice automatically.
+#   kind get clusters                                  # list existing clusters
+#   kind create cluster --name quarkus3-jvm-perf       # only if the list is empty
+#
+# Usage - replace <cluster> with the chosen name (the context is kind-<cluster>),
+# and always pin the context so this never lands on another cluster:
+#   kubectl --context kind-<cluster> apply -f deployment.yaml
+#   kubectl --context kind-<cluster> -n spring-quarkus-perf-comparison get pods
+#   kubectl --context kind-<cluster> -n spring-quarkus-perf-comparison logs -f job/hyperfoil-load
 #
 # Re-run only the load (a finished Job can't be restarted, so recreate it):
-#   kubectl --context kind-quarkus3-jvm-perf -n spring-quarkus-perf-comparison delete job hyperfoil-load
-#   kubectl --context kind-quarkus3-jvm-perf apply -f deployment.yaml
+#   kubectl --context kind-<cluster> -n spring-quarkus-perf-comparison delete job hyperfoil-load
+#   kubectl --context kind-<cluster> apply -f deployment.yaml
 #
 # Tear everything down (deleting the namespace deletes everything in it):
-#   kubectl --context kind-quarkus3-jvm-perf delete namespace spring-quarkus-perf-comparison
+#   kubectl --context kind-<cluster> delete namespace spring-quarkus-perf-comparison
 
 ---
 # -----------------------------------------------------------------------------
@@ -250,6 +255,10 @@ kind: Job
 metadata:
   name: hyperfoil-load
   namespace: spring-quarkus-perf-comparison
+  # Lets run-test.sh apply everything else first and create this Job only
+  # after PostgreSQL and Quarkus have finished rolling out.
+  labels:
+    app.kubernetes.io/component: load-generator
 spec:
   backoffLimit: 0             # run the benchmark once; never retry
   template:

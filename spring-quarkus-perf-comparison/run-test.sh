@@ -2,17 +2,18 @@
 # =============================================================================
 # run-test.sh - run the Quarkus load test on Kind with custom parameters
 # =============================================================================
-# Uses the Kind cluster "quarkus3-jvm-perf" (creating it if it doesn't exist),
-# pulls the images onto it, deploys (or reuses) PostgreSQL + Quarkus from
-# deployment.yaml, starts a fresh Hyperfoil Job - with the built-in benchmark
-# or your own benchmark file - streams the Hyperfoil console output live, and
-# saves it together with Hyperfoil's HTML report and raw run data under the
-# output directory.
+# Uses an existing Kind cluster (quarkus3-jvm-perf if present, otherwise any
+# other, e.g. causa-rca) and creates "quarkus3-jvm-perf" only if there is no
+# Kind cluster at all. Then pulls the images onto it, deploys (or reuses)
+# PostgreSQL + Quarkus from deployment.yaml, starts a fresh Hyperfoil Job -
+# with the built-in benchmark or your own benchmark file - streams the
+# Hyperfoil console output live, and saves it together with Hyperfoil's HTML
+# report and raw run data under the output directory.
 #
 #   ./run-test.sh [--duration 20s] [--connections 20] [--output ./results]
 #                 [--benchmark FILE] [-P NAME=VALUE ...]
 #
-# KIND_CLUSTER overrides the Kind cluster name (default: quarkus3-jvm-perf).
+# KIND_CLUSTER=<name> picks the Kind cluster explicitly (created if missing).
 # =============================================================================
 set -euo pipefail
 
@@ -20,9 +21,10 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MANIFEST="${SCRIPT_DIR}/deployment.yaml"
 NAMESPACE="spring-quarkus-perf-comparison"
 JOB="hyperfoil-load"
-CLUSTER="${KIND_CLUSTER:-quarkus3-jvm-perf}"
-CONTEXT="kind-${CLUSTER}"                          # context name kind creates
+DEFAULT_CLUSTER="quarkus3-jvm-perf"                # preferred / created if none exist
 PROVIDER="${KIND_EXPERIMENTAL_PROVIDER:-docker}"   # container runtime under kind
+CLUSTER=""                                         # chosen by ensure_cluster
+CONTEXT=""                                         # kind-<CLUSTER>, set with it
 
 # In-cluster target, passed to every benchmark as PROTOCOL/HOST/PORT.
 TARGET_HOST="quarkus3-jvm"
@@ -55,10 +57,12 @@ Usage: $(basename "$0") [options]
 Without --duration / --connections the benchmark's own defaults apply
 (built-in benchmark: 20s, 20 connections).
 
-The Kind cluster is created if it doesn't exist yet.
+Kind cluster: uses ${DEFAULT_CLUSTER} if it exists, otherwise the first existing
+Kind cluster (see 'kind get clusters'); creates ${DEFAULT_CLUSTER} only if
+there is no Kind cluster at all.
 
 Environment:
-  KIND_CLUSTER              Kind cluster name (default: quarkus3-jvm-perf)
+  KIND_CLUSTER              Use this Kind cluster instead (created if missing)
 EOF
 }
 
@@ -138,22 +142,51 @@ restore_context() {
     fi
 }
 
-# Make sure the Kind cluster exists and is reachable: create it if missing, and
-# restore its kubeconfig entry if the cluster exists but this kubeconfig
-# doesn't know it (e.g. a different user or a reset ~/.kube/config).
+# Choose the Kind cluster (sets CLUSTER and CONTEXT), from the clusters that
+# really exist - `kind get clusters`, not kubeconfig entries, which can be
+# leftovers of deleted clusters:
+#   1. KIND_CLUSTER, if set
+#   2. quarkus3-jvm-perf, if it exists (earlier runs and pulled images live there)
+#   3. otherwise the first existing Kind cluster, e.g. causa-rca
+#   4. no Kind cluster at all: quarkus3-jvm-perf, which ensure_cluster creates
+select_cluster() {
+    local existing="$1"
+    if [ -n "${KIND_CLUSTER:-}" ]; then
+        CLUSTER="$KIND_CLUSTER"
+    elif grep -qx "$DEFAULT_CLUSTER" <<<"$existing"; then
+        CLUSTER="$DEFAULT_CLUSTER"
+    elif [ -n "$existing" ]; then
+        CLUSTER=$(head -n 1 <<<"$existing")
+    else
+        CLUSTER="$DEFAULT_CLUSTER"
+    fi
+    CONTEXT="kind-${CLUSTER}"
+}
+
+# Make sure the chosen Kind cluster exists and is reachable: create it only if
+# it doesn't exist, and restore its kubeconfig entry if the cluster exists but
+# this kubeconfig doesn't know it (e.g. another user or a reset ~/.kube/config).
 ensure_cluster() {
-    local prev
+    local prev existing others
     prev=$(kubectl config current-context 2>/dev/null || true)
-    if ! kind get clusters 2>/dev/null | grep -qx "$CLUSTER"; then
-        echo "Kind cluster '${CLUSTER}' not found - creating it (takes about a minute)..."
+    existing=$(kind get clusters 2>/dev/null || true)
+    select_cluster "$existing"
+
+    if ! grep -qx "$CLUSTER" <<<"$existing"; then
+        echo "No Kind cluster '${CLUSTER}' found - creating it (takes about a minute)..."
         kind create cluster --name "$CLUSTER" --wait 2m
         restore_context "$prev"
-    elif ! kubectl config get-contexts -o name | grep -qx "$CONTEXT"; then
-        echo "Kind cluster '${CLUSTER}' exists but has no kubeconfig entry - restoring it..."
-        kind export kubeconfig --name "$CLUSTER" >/dev/null 2>&1
-        restore_context "$prev"
     else
+        others=$(grep -vx "$CLUSTER" <<<"$existing" | paste -sd ' ' - || true)
         echo "Using existing Kind cluster '${CLUSTER}'."
+        if [ -n "$others" ] && [ -z "${KIND_CLUSTER:-}" ]; then
+            echo "  (other Kind clusters: ${others} - choose one with KIND_CLUSTER=<name>)"
+        fi
+        if ! kubectl config get-contexts -o name | grep -qx "$CONTEXT"; then
+            echo "Restoring its missing kubeconfig entry..."
+            kind export kubeconfig --name "$CLUSTER" >/dev/null 2>&1
+            restore_context "$prev"
+        fi
     fi
 
     if ! kubectl --context "$CONTEXT" get --raw=/readyz --request-timeout=10s >/dev/null 2>&1; then
@@ -221,6 +254,7 @@ prepare_output() {
     mkdir -p "$RUN_DIR"
     {
         printf 'BENCHMARK=%q\n' "${BENCHMARK:-built-in}"
+        printf 'CLUSTER=%q\n' "$CLUSTER"
         printf 'CONTEXT=%q\n' "$CONTEXT"
         printf 'NAMESPACE=%q\n' "$NAMESPACE"
         print_params
@@ -254,12 +288,22 @@ set_benchmark() {
     fi
 }
 
-# Start a fresh load Job. A finished Job can't be re-run, so delete the old one
-# (waiting for its pod to go) and re-apply the manifest. PostgreSQL and Quarkus
-# are left running when unchanged, so repeated runs hit an already warm JVM.
+# Deploy and start a fresh load Job. A finished Job can't be re-run, so delete
+# the old one (waiting for its pod to go). Then apply everything except the Job
+# and wait until every Deployment has finished rolling out - after a change to
+# deployment.yaml the old Quarkus pod keeps serving until the new one is ready,
+# and the load must not hit the pod that is about to be replaced. Only then
+# create the Job. Unchanged PostgreSQL / Quarkus keep running, so repeated runs
+# hit an already warm JVM.
 start_job() {
+    local selector="app.kubernetes.io/component=load-generator" deploy
     kube delete job "$JOB" --ignore-not-found --cascade=foreground --wait=true >/dev/null
-    kubectl --context "$CONTEXT" apply -f "$MANIFEST"
+    kubectl --context "$CONTEXT" apply -f "$MANIFEST" -l "${selector/=/!=}"
+    echo "Waiting for PostgreSQL and Quarkus to be ready..."
+    for deploy in $(kube get deploy -o name); do
+        kube rollout status "$deploy" --timeout=10m
+    done
+    kubectl --context "$CONTEXT" apply -f "$MANIFEST" -l "$selector"
 }
 
 # Print the name of the load Job's pod.
@@ -277,11 +321,11 @@ job_state() {
     esac
 }
 
-# Wait until the Hyperfoil container starts, i.e. until the Job's init container
-# has seen Quarkus become ready. Prints pod status whenever it changes, and
-# fails if the Job fails before the load starts.
+# Wait until the Hyperfoil container starts (its init container double-checks
+# that Quarkus is ready). Prints pod status whenever it changes, and fails if
+# the Job fails before the load starts.
 wait_for_load_start() {
-    echo "Waiting for PostgreSQL and Quarkus to be ready..."
+    echo "Starting the load Job..."
     local state pods last=""
     while true; do
         pods=$(kube get pods --no-headers 2>/dev/null | awk '{printf "  %-34s %-5s %s\n", $1, $2, $3}')
