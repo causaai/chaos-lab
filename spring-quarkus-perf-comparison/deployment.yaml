@@ -159,6 +159,7 @@ spec:
     metadata:
       labels:
         app: quarkus3-jvm
+        ibm.runtimes.intelligence.monitoring: "true"
     spec:
       securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
       # Hold the app back until PostgreSQL accepts connections via its Service.
