@@ -70,6 +70,11 @@ name the script printed, e.g. `kind-quarkus3-jvm-perf`.
 | `-o`, `--output` | `./results` | Each run is saved in `<output>/<YYYYmmdd-HHMMSS>/`: console log, Hyperfoil HTML report, raw run data |
 | `-h`, `--help` | | Show usage |
 
+If the load pod hasn't started within 420 s (e.g. stuck `Pending` for lack of
+CPU, or its image can't be pulled), the script shows the pod's status and
+latest events, deletes the Job and exits non-zero. Set `LOAD_START_TIMEOUT=<seconds>`
+to allow longer.
+
 ## Run your own benchmark file (e.g. fixed-load-hf.yml)
 
 ```bash

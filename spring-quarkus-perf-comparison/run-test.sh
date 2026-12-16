@@ -26,6 +26,10 @@ DEFAULT_CLUSTER="quarkus3-jvm-perf"                # preferred / created if none
 PROVIDER="${KIND_EXPERIMENTAL_PROVIDER:-docker}"   # container runtime under kind
 CLUSTER=""                                         # chosen by ensure_cluster
 CONTEXT=""                                         # kind-<CLUSTER>, set with it
+# Seconds the load container may take to start (pod scheduled, image there,
+# init container done). Longer than the init container's own 300 s wait for
+# Quarkus, which fails the Job with a clearer message first.
+LOAD_START_TIMEOUT="${LOAD_START_TIMEOUT:-420}"
 
 # In-cluster target, passed to every benchmark as PROTOCOL/HOST/PORT.
 TARGET_HOST="quarkus3-jvm"
@@ -68,6 +72,8 @@ there is no Kind cluster at all.
 
 Environment:
   KIND_CLUSTER              Use this Kind cluster instead (created if missing)
+  LOAD_START_TIMEOUT        Seconds the load pod may take to start before the
+                            run is stopped as failed (default: 420)
 EOF
 }
 
@@ -113,6 +119,9 @@ validate_args() {
     fi
     if [ -n "$BENCHMARK" ] && [ ! -r "$BENCHMARK" ]; then
         echo "Benchmark file not found: $BENCHMARK" >&2; exit 1
+    fi
+    if ! [[ "$LOAD_START_TIMEOUT" =~ ^[1-9][0-9]*$ ]]; then
+        echo "Invalid LOAD_START_TIMEOUT '$LOAD_START_TIMEOUT' (seconds, positive integer)" >&2; exit 1
     fi
     local p
     for p in "${EXTRA_PARAMS[@]}"; do
@@ -345,13 +354,33 @@ job_state() {
     esac
 }
 
+# Print why the load pod hasn't started: its status (e.g. Pending,
+# ImagePullBackOff, Init:0/1) and the events of this Job and its pod (e.g.
+# FailedScheduling: Insufficient cpu, Failed to pull image, or FailedCreate
+# when no pod could be created at all). Events are matched by object UID, so
+# those of earlier runs' Jobs and pods with the same names are left out, and
+# sorted by creation time - scheduler events have no lastTimestamp.
+show_load_pod_diagnostics() {
+    local uid
+    echo "--- Load pod status:" >&2
+    kube get pod -l job-name="$JOB" -o wide >&2 || true
+    echo "--- Events of the load Job and its pod:" >&2
+    for uid in $(kube get job "$JOB" -o jsonpath='{.metadata.uid}' 2>/dev/null) \
+               $(kube get pod -l job-name="$JOB" -o jsonpath='{.items[*].metadata.uid}' 2>/dev/null); do
+        kube get events --field-selector "involvedObject.uid=${uid}" \
+            --sort-by=.metadata.creationTimestamp >&2 || true
+    done
+}
+
 # Wait until the Hyperfoil container starts (its init container double-checks
 # that Quarkus is ready), then withdraw the keep-results request it has now
-# read. Prints pod status whenever it changes, and fails if the Job fails
-# before the load starts.
+# read. Prints pod status whenever it changes. Fails if the Job fails before
+# the load starts, or - after showing why - if the container hasn't started
+# within LOAD_START_TIMEOUT (pod stuck Pending, image can't be pulled, ...);
+# the Job is then deleted so it can't start the load later, unwatched.
 wait_for_load_start() {
     echo "Starting the load Job..."
-    local state pods last=""
+    local state pods last="" deadline=$((SECONDS + LOAD_START_TIMEOUT))
     while true; do
         pods=$(kube get pods --no-headers 2>/dev/null | awk '{printf "  %-34s %-5s %s\n", $1, $2, $3}')
         [ "$pods" != "$last" ] && { echo "$pods"; echo; last="$pods"; }
@@ -371,6 +400,15 @@ wait_for_load_start() {
             withdraw_request
             echo "Load Job failed before Hyperfoil started:" >&2
             kube logs "job/$JOB" -c wait-for-quarkus --tail=5 >&2 || true
+            return 1
+        fi
+
+        if [ "$SECONDS" -ge "$deadline" ]; then
+            echo "Load container did not start within ${LOAD_START_TIMEOUT}s" \
+                 "(set LOAD_START_TIMEOUT to wait longer)." >&2
+            show_load_pod_diagnostics
+            withdraw_request
+            stop_job
             return 1
         fi
         sleep 2
