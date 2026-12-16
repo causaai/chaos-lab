@@ -415,26 +415,55 @@ wait_for_load_start() {
     done
 }
 
-# Tell the waiting Hyperfoil container that its results have been copied, so
-# it exits and the Job completes.
+# Let the waiting Hyperfoil container exit, so the Job completes. $1 is
+# "fetched" to confirm its report and run data were saved, or "not-fetched"
+# to give up on them.
 release_job() {
-    kube exec "$(job_pod)" -c hyperfoil -- touch /tmp/results-fetched
+    kube exec "$(job_pod)" -c hyperfoil -- touch "/tmp/results-$1"
+}
+
+# Print the required results missing from the run directory, space-separated
+# (nothing when complete): a non-empty report.html, and run-data with all.json.
+# Checks the files themselves - kubectl cp doesn't reliably fail when it
+# copied nothing.
+missing_results() {
+    local missing=()
+    [ -s "${RUN_DIR}/report.html" ] || missing+=(report.html)
+    [ -f "${RUN_DIR}/run-data/all.json" ] || missing+=(run-data)
+    echo "${missing[*]}"
+}
+
+# Copy a file or directory ($2) out of the Hyperfoil container in pod $1 to
+# $3, which is cleared before each try. Up to 3 tries: kubectl cp can fail on
+# a passing API or network error.
+copy_from_pod() {
+    local pod="$1" src="$2" dest="$3"
+    for _ in 1 2 3; do
+        rm -rf "$dest"
+        kube cp -c hyperfoil "${pod}:${src}" "$dest" >/dev/null 2>&1 && [ -e "$dest" ] && return 0
+        sleep 2
+    done
+    return 1
 }
 
 # Copy Hyperfoil's HTML report and raw run data out of the container, which
-# waits for this without a time limit, then release it. Copy failures only
-# warn: the console log is saved either way. The container would wait forever
-# without the release, so retry that a few times.
+# waits for this without a time limit. Confirm the copy only once both are
+# saved; otherwise warn, and give up on them so the container still exits
+# (report_result then fails the run as incomplete). The container would wait
+# forever without either answer, so retry telling it a few times.
 fetch_results() {
-    local pod
+    local pod missing answer=fetched
     pod=$(job_pod)
     echo "Copying Hyperfoil report and run data to ${RUN_DIR}/ ..."
-    kube cp -c hyperfoil "${pod}:/tmp/results/report.html" "${RUN_DIR}/report.html" >/dev/null 2>&1 \
-        || echo "WARNING: could not copy report.html" >&2
-    kube cp -c hyperfoil "${pod}:/tmp/hyperfoil/run/0000" "${RUN_DIR}/run-data" >/dev/null 2>&1 \
-        || echo "WARNING: could not copy the run data" >&2
+    copy_from_pod "$pod" /tmp/results/report.html "${RUN_DIR}/report.html" || true
+    copy_from_pod "$pod" /tmp/hyperfoil/run/0000 "${RUN_DIR}/run-data" || true
+    missing=$(missing_results)
+    if [ -n "$missing" ]; then
+        echo "WARNING: could not save ${missing}; the run will be reported as incomplete" >&2
+        answer=not-fetched
+    fi
     for _ in 1 2 3 4 5; do
-        release_job >/dev/null 2>&1 && return 0
+        release_job "$answer" >/dev/null 2>&1 && return 0
         sleep 2
     done
     echo "WARNING: could not tell the load Job to finish; press Ctrl-C to stop waiting" >&2
@@ -448,7 +477,7 @@ cleanup() {
     [ -n "$CONTEXT" ] || return 0          # stopped before choosing a cluster
     withdraw_request 2>/dev/null || true
     if [ -z "$(job_state)" ]; then
-        release_job >/dev/null 2>&1 || true
+        release_job not-fetched >/dev/null 2>&1 || true
     fi
 }
 
@@ -513,23 +542,32 @@ hyperfoil_reported_errors() {
 # Wait for the Job's final state, then report it and list the saved files.
 # Hyperfoil exits 0 - so the Job succeeds - even when requests fail; its output
 # then has an "Errors:" section. Returns failure (the script exits non-zero)
-# if the Job failed, didn't finish, or Hyperfoil reported errors.
+# if the Job failed or didn't finish, Hyperfoil reported errors, or the report
+# or run data wasn't saved.
 report_result() {
-    local state="" f rc=0
+    local state="" f rc=0 missing
     for _ in $(seq 30); do
         state=$(job_state)
         [ -n "$state" ] && break
         sleep 2
     done
+    missing=$(missing_results)
     echo
-    if [ "$state" = succeeded ] && hyperfoil_reported_errors; then
-        echo "Load test FAILED: Hyperfoil reported errors (see 'Errors:' above)."
-        rc=1
-    elif [ "$state" = succeeded ]; then
-        echo "Load test succeeded."
-    else
+    if [ "$state" != succeeded ]; then
         echo "Load test ${state:-did not report a result within 60s}."
         rc=1
+    else
+        if hyperfoil_reported_errors; then
+            echo "Load test FAILED: Hyperfoil reported errors (see 'Errors:' above)."
+            rc=1
+        fi
+        if [ -n "$missing" ]; then
+            echo "Load test results INCOMPLETE: ${missing} could not be saved (see warnings above)."
+            rc=1
+        fi
+        if [ "$rc" -eq 0 ]; then
+            echo "Load test succeeded."
+        fi
     fi
     echo "Results in ${RUN_DIR}/:"
     for f in "$RUN_DIR"/*; do echo "  ${f##*/}"; done

@@ -337,15 +337,17 @@ spec:
           # Files can't be copied out of a finished container. When run-test.sh
           # asked to keep the results (HF_KEEP_RESULTS=1 - in the environment
           # from the start, so even a run that ends at once is covered), say so
-          # and stay up - however long the copy takes - until it creates
-          # /tmp/results-fetched, then exit with Hyperfoil's exit code.
+          # and stay up - however long the copy takes - until it either
+          # confirms both were copied (/tmp/results-fetched) or gives up on
+          # them (/tmp/results-not-fetched), then exit with Hyperfoil's exit code.
           # If run-test.sh was killed, release the Job by hand with
           #   kubectl exec job/hyperfoil-load -c hyperfoil -- touch /tmp/results-fetched
           # The trap makes deleting the Job stop this wait at once, too.
           if [ "${HF_KEEP_RESULTS:-}" = 1 ]; then
             trap 'exit "$rc"' TERM
             echo "RESULTS_READY"
-            until [ -f /tmp/results-fetched ]; do sleep 1; done
+            until [ -f /tmp/results-fetched ] || [ -f /tmp/results-not-fetched ]; do sleep 1; done
+            [ -f /tmp/results-fetched ] || echo "Report and run data were not copied out."
           fi
           exit "$rc"
         envFrom:

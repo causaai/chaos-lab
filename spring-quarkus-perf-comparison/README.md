@@ -177,7 +177,9 @@ Each run directory contains:
 The script exits non-zero if the load test fails. Hyperfoil itself exits
 successfully even when requests fail (e.g. connection errors), so the script
 also counts the run as failed - and exits non-zero - when Hyperfoil's output
-contains an `Errors:` section.
+contains an `Errors:` section. It also exits non-zero, reporting the results
+as INCOMPLETE, if `report.html` or `run-data/` couldn't be copied out of the
+pod (each copy is tried 3 times).
 
 ## Watch from another terminal
 
