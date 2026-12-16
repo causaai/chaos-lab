@@ -236,11 +236,11 @@ data:
     name: quarkus-fruits
     http:
       host: http://quarkus3-jvm:8080
-      sharedConnections: !param CONNECTIONS 20   # one HTTP connection per user
+      sharedConnections: !param CONNECTIONS 200   # one HTTP connection per user
     phases:
     - load:
         always:
-          users: !param CONNECTIONS 500
+          users: !param CONNECTIONS 200
           duration: !param LOAD_DURATION 2400s
           scenario:
           - getFruits:
@@ -315,20 +315,33 @@ spec:
             --output /tmp/results/report.html "${params[@]}" "$benchmark"
           rc=$?
 
-          # Files can't be copied out of a finished container. If run-test.sh is
-          # watching (it creates /tmp/fetch-results), stay up to 60 s until it
-          # has copied the results, then exit with Hyperfoil's exit code.
-          if [ -f /tmp/fetch-results ]; then
+          # Files can't be copied out of a finished container. When run-test.sh
+          # asked to keep the results (HF_KEEP_RESULTS=1 - in the environment
+          # from the start, so even a run that ends at once is covered), say so
+          # and stay up - however long the copy takes - until it creates
+          # /tmp/results-fetched, then exit with Hyperfoil's exit code.
+          # If run-test.sh was killed, release the Job by hand with
+          #   kubectl exec job/hyperfoil-load -c hyperfoil -- touch /tmp/results-fetched
+          # bash as PID 1 ignores SIGTERM without a trap; with it, deleting the
+          # Job stops the wait at once instead of after the 30 s grace period.
+          if [ "${HF_KEEP_RESULTS:-}" = 1 ]; then
+            trap 'exit "$rc"' TERM
             echo "RESULTS_READY"
-            for _ in $(seq 60); do [ -f /tmp/results-fetched ] && break; sleep 1; done
+            until [ -f /tmp/results-fetched ]; do sleep 1; done
           fi
           exit "$rc"
+        envFrom:
         # Run parameters (HF_PARAM_DURATION, HF_PARAM_CONNECTIONS) written by
         # run-test.sh. Optional: without this ConfigMap the benchmark defaults
         # apply, so a plain `kubectl apply -f deployment.yaml` still works.
-        envFrom:
         - configMapRef:
             name: hyperfoil-params
+            optional: true
+        # HF_KEEP_RESULTS=1 from run-test.sh. It creates this ConfigMap just
+        # before the Job and deletes it once this container has started, so a
+        # later plain `kubectl apply` Job doesn't wait for a copy nobody makes.
+        - configMapRef:
+            name: hyperfoil-keep-results
             optional: true
         resources:
           requests: {cpu: "1", memory: 512Mi}

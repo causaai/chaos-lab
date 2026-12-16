@@ -75,6 +75,10 @@ phases:
         maxDuration: !param WARMUP_MAX_DURATION 4m
         isWarmup: !param HIDE_WARMUP_PHASE false
         scenario:
+          # maxRequests / maxSequences limit what one user has in flight AT ONCE,
+          # not in total: `always` starts a new session as each one finishes, so
+          # every user sends requests back-to-back for the whole phase - one
+          # outstanding request per connection, like wrk.
           maxRequests: 1
           maxSequences: 1
           orderedSequences:
@@ -113,6 +117,8 @@ phases:
         maxDuration: !param LOAD_MAX_DURATION 1m
         startAfterStrict: logStart
         scenario:
+          # One request in flight per user at a time, repeated for the whole
+          # phase (see the warmup phase above).
           maxRequests: 1
           maxSequences: 1
           orderedSequences:

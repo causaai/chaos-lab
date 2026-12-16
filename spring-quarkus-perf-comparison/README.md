@@ -55,15 +55,15 @@ name the script printed, e.g. `kind-quarkus3-jvm-perf`.
 ## Run a test
 
 ```bash
-./run-test.sh                                          # built-in benchmark: 20s, 20 connections
-./run-test.sh --duration 60s --connections 50 --output ./results
+./run-test.sh                                          # built-in benchmark: 2400s, 200 connections
+./run-test.sh --duration 2400s --connections 200 --output ./results
 ```
 
 ### Parameters
 
 | Flag | Default | Meaning |
 |---|---|---|
-| `-d`, `--duration` | benchmark's own (built-in: `20s`) | Measured load duration: a number plus `ms`, `s`, `m` or `h`, e.g. `90s`, `5m`. Sets `LOAD_DURATION` |
+| `-d`, `--duration` | benchmark's own (built-in: `2400s`) | Measured load duration: a number plus `ms`, `s`, `m` or `h`, e.g. `90s`, `5m`. Sets `LOAD_DURATION` |
 | `-c`, `--connections` | benchmark's own (built-in: `20`) | Concurrent users; each uses its own HTTP connection. Sets `CONNECTIONS` |
 | `-b`, `--benchmark` | built-in | Your own Hyperfoil benchmark file, e.g. `fixed-load-hf.yml` |
 | `-P NAME=VALUE` | | Any other benchmark parameter; repeatable, e.g. `-P WARMUP_DURATION=30s` |
@@ -117,8 +117,8 @@ Parameters: CONNECTIONS=10 HOST=quarkus3-jvm LOAD_DURATION=15s LOAD_MAX_DURATION
 SLF4J(W): ...                                  <- harmless logging warnings
 Loaded benchmark template quarkus-fruits with these parameters (with defaults):
 NAME           DEFAULT  CURRENT (CONTEXT)
-LOAD_DURATION  20s      (not set)
-CONNECTIONS    20       (not set)
+LOAD_DURATION  2400s      (not set)
+CONNECTIONS    200       (not set)
 Uploading...
 ... done.
 Started run 0000
@@ -201,9 +201,13 @@ kubectl --context kind-<cluster> -n spring-quarkus-perf-comparison logs -f job/h
 - **How the HTML report is produced:** the Job runs Hyperfoil with
   `--output /tmp/results/report.html` (the image's own entrypoint can't pass
   that option, so the Job replaces it). Files can't be copied out of a finished
-  container, so when `run-test.sh` is watching, the container waits after the
-  run (at most 60 s) until the script has copied the report and run data, then
-  exits. With a plain `kubectl apply` nobody asks, so it exits immediately.
+  container, so `run-test.sh` creates the `hyperfoil-keep-results` ConfigMap
+  just before the Job. The container gets `HF_KEEP_RESULTS=1` from it when it
+  starts, so even a run that ends at once is covered, and after the run it
+  waits, with no time limit, until the script has copied the report and run
+  data. The script deletes that ConfigMap once the container has started, and
+  if it stops early (error, Ctrl-C) it tells the container to exit. With a plain
+  `kubectl apply` nobody asks, so the container exits right after the run.
 
 ## Clean up
 

@@ -21,6 +21,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 MANIFEST="${SCRIPT_DIR}/deployment.yaml"
 NAMESPACE="spring-quarkus-perf-comparison"
 JOB="hyperfoil-load"
+KEEP_CM="hyperfoil-keep-results"                   # asks the Job to wait for the copy
 DEFAULT_CLUSTER="quarkus3-jvm-perf"                # preferred / created if none exist
 PROVIDER="${KIND_EXPERIMENTAL_PROVIDER:-docker}"   # container runtime under kind
 CLUSTER=""                                         # chosen by ensure_cluster
@@ -293,8 +294,8 @@ set_benchmark() {
 # and wait until every Deployment has finished rolling out - after a change to
 # deployment.yaml the old Quarkus pod keeps serving until the new one is ready,
 # and the load must not hit the pod that is about to be replaced. Only then
-# create the Job. Unchanged PostgreSQL / Quarkus keep running, so repeated runs
-# hit an already warm JVM.
+# ask for the results to be kept and create the Job. Unchanged PostgreSQL /
+# Quarkus keep running, so repeated runs hit an already warm JVM.
 start_job() {
     local selector="app.kubernetes.io/component=load-generator" deploy
     kube delete job "$JOB" --ignore-not-found --cascade=foreground --wait=true >/dev/null
@@ -303,7 +304,25 @@ start_job() {
     for deploy in $(kube get deploy -o name); do
         kube rollout status "$deploy" --timeout=10m
     done
+    request_results
     kubectl --context "$CONTEXT" apply -f "$MANIFEST" -l "$selector"
+}
+
+# Ask the Hyperfoil container to stay up after the run until fetch_results has
+# copied its report and run data (see the Job's command in deployment.yaml).
+# The request is the HF_KEEP_RESULTS env var from the hyperfoil-keep-results
+# ConfigMap. Because it exists before the Job, the container has it from its
+# start, so even a benchmark that ends in a second waits for the copy.
+request_results() {
+    kube create configmap "$KEEP_CM" --from-literal=HF_KEEP_RESULTS=1 \
+        --dry-run=client -o yaml | kube apply -f - >/dev/null
+}
+
+# Delete the request once the Hyperfoil container has started - it read the
+# ConfigMap into its environment then. Left in place, it would make a later
+# plain `kubectl apply -f deployment.yaml` Job wait for a copy nobody makes.
+withdraw_request() {
+    kube delete configmap "$KEEP_CM" --ignore-not-found >/dev/null
 }
 
 # Print the name of the load Job's pod.
@@ -322,8 +341,9 @@ job_state() {
 }
 
 # Wait until the Hyperfoil container starts (its init container double-checks
-# that Quarkus is ready). Prints pod status whenever it changes, and fails if
-# the Job fails before the load starts.
+# that Quarkus is ready), then withdraw the keep-results request it has now
+# read. Prints pod status whenever it changes, and fails if the Job fails
+# before the load starts.
 wait_for_load_start() {
     echo "Starting the load Job..."
     local state pods last=""
@@ -334,12 +354,16 @@ wait_for_load_start() {
         state=$(kube get pod -l job-name="$JOB" \
             -o jsonpath='{.items[0].status.containerStatuses[0].state}' 2>/dev/null || true)
         case "$state" in
-            *running*)    request_results; return 0 ;;
-            *terminated*) echo "WARNING: Hyperfoil already finished; only the console log is saved" >&2
+            *running*)    withdraw_request; return 0 ;;
+            # The container waits for the copy, so it only ends this early if
+            # it was killed (e.g. OOMKilled) - its files are gone with it.
+            *terminated*) withdraw_request
+                          echo "WARNING: Hyperfoil container already exited; only the console log is saved" >&2
                           return 0 ;;
         esac
 
         if [ "$(job_state)" = failed ]; then
+            withdraw_request
             echo "Load Job failed before Hyperfoil started:" >&2
             kube logs "job/$JOB" -c wait-for-quarkus --tail=5 >&2 || true
             return 1
@@ -348,16 +372,16 @@ wait_for_load_start() {
     done
 }
 
-# Ask the Hyperfoil container to stay up after the run (see the Job's command
-# in deployment.yaml), so its report and run data can still be copied out.
-request_results() {
-    kube exec "$(job_pod)" -c hyperfoil -- touch /tmp/fetch-results \
-        || echo "WARNING: could not request the report; only the console log will be saved" >&2
+# Tell the waiting Hyperfoil container that its results have been copied, so
+# it exits and the Job completes.
+release_job() {
+    kube exec "$(job_pod)" -c hyperfoil -- touch /tmp/results-fetched
 }
 
-# Copy Hyperfoil's HTML report and raw run data out of the still-running
-# container, then tell it to exit. Copy failures only warn: the console log is
-# saved either way.
+# Copy Hyperfoil's HTML report and raw run data out of the container, which
+# waits for this without a time limit, then release it. Copy failures only
+# warn: the console log is saved either way. The container would wait forever
+# without the release, so retry that a few times.
 fetch_results() {
     local pod
     pod=$(job_pod)
@@ -366,7 +390,22 @@ fetch_results() {
         || echo "WARNING: could not copy report.html" >&2
     kube cp -c hyperfoil "${pod}:/tmp/hyperfoil/run/0000" "${RUN_DIR}/run-data" >/dev/null 2>&1 \
         || echo "WARNING: could not copy the run data" >&2
-    kube exec "$pod" -c hyperfoil -- touch /tmp/results-fetched || true
+    for _ in 1 2 3 4 5; do
+        release_job >/dev/null 2>&1 && return 0
+        sleep 2
+    done
+    echo "WARNING: could not tell the load Job to finish; press Ctrl-C to stop waiting" >&2
+}
+
+# On any exit - normal, error or Ctrl-C - don't leave the load Job waiting for
+# a copy that won't happen: withdraw a request its container hasn't read yet,
+# and release the container if the Job hasn't finished.
+cleanup() {
+    [ -n "$CONTEXT" ] || return 0          # stopped before choosing a cluster
+    withdraw_request 2>/dev/null || true
+    if [ -z "$(job_state)" ]; then
+        release_job >/dev/null 2>&1 || true
+    fi
 }
 
 # Stream the Hyperfoil console output live and save a copy to the run directory.
@@ -408,6 +447,9 @@ report_result() {
 
 # Entry point: run each step in order; any failure stops the script.
 main() {
+    trap cleanup EXIT
+    trap 'exit 130' INT    # exit through the EXIT trap on Ctrl-C / kill too
+    trap 'exit 143' TERM
     parse_args "$@"
     validate_args
     require_tools
