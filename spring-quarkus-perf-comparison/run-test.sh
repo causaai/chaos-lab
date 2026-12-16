@@ -10,7 +10,7 @@
 # Hyperfoil console output live, and saves it together with Hyperfoil's HTML
 # report and raw run data under the output directory.
 #
-#   ./run-test.sh [--duration 20s] [--connections 20] [--output ./results]
+#   ./run-test.sh [--duration 2400s] [--connections 200] [--output ./results]
 #                 [--benchmark FILE] [-P NAME=VALUE ...]
 #
 # KIND_CLUSTER=<name> picks the Kind cluster explicitly (created if missing).
@@ -38,6 +38,8 @@ CONNECTIONS=""
 BENCHMARK=""
 OUTPUT_DIR="./results"
 RUN_DIR=""
+JOB_CREATED=""         # set once this run has created the load Job
+STREAM_PID=""          # background console stream, see stream_console
 EXTRA_PARAMS=()        # NAME=VALUE pairs given with -P
 declare -A PARAMS=()   # final Hyperfoil template parameters for this run
 
@@ -56,7 +58,9 @@ Usage: $(basename "$0") [options]
   -h, --help                Show this help
 
 Without --duration / --connections the benchmark's own defaults apply
-(built-in benchmark: 20s, 20 connections).
+(built-in benchmark: 2400s, 200 connections).
+
+Ctrl-C stops the load too: it deletes the running Job and waits for its pod.
 
 Kind cluster: uses ${DEFAULT_CLUSTER} if it exists, otherwise the first existing
 Kind cluster (see 'kind get clusters'); creates ${DEFAULT_CLUSTER} only if
@@ -305,6 +309,7 @@ start_job() {
         kube rollout status "$deploy" --timeout=10m
     done
     request_results
+    JOB_CREATED=1          # from here on, Ctrl-C deletes the Job (on_signal)
     kubectl --context "$CONTEXT" apply -f "$MANIFEST" -l "$selector"
 }
 
@@ -397,9 +402,10 @@ fetch_results() {
     echo "WARNING: could not tell the load Job to finish; press Ctrl-C to stop waiting" >&2
 }
 
-# On any exit - normal, error or Ctrl-C - don't leave the load Job waiting for
-# a copy that won't happen: withdraw a request its container hasn't read yet,
-# and release the container if the Job hasn't finished.
+# On any exit, don't leave the load Job waiting for a copy that won't happen:
+# withdraw a request its container hasn't read yet, and release the container
+# if the Job hasn't finished (after an error; on Ctrl-C on_signal has already
+# deleted the Job).
 cleanup() {
     [ -n "$CONTEXT" ] || return 0          # stopped before choosing a cluster
     withdraw_request 2>/dev/null || true
@@ -408,8 +414,41 @@ cleanup() {
     fi
 }
 
+# Delete the load Job and wait until its pod is gone, so no load keeps hitting
+# Quarkus after this script stops. The foreground cascade only removes the Job
+# once its pod has terminated; the pod check catches a delete that timed out.
+stop_job() {
+    echo "Stopping the load Job and waiting for its pod to stop..." >&2
+    kube delete job "$JOB" --ignore-not-found --cascade=foreground --wait=true \
+        --timeout=90s >/dev/null 2>&1 || true
+    kube wait --for=delete pod -l job-name="$JOB" --timeout=30s >/dev/null 2>&1 || true
+    if [ -n "$(kube get pod -l job-name="$JOB" -o name 2>/dev/null)" ]; then
+        echo "WARNING: the load pod is still stopping; check with:" >&2
+        echo "  kubectl --context ${CONTEXT} -n ${NAMESPACE} get pods -l job-name=${JOB}" >&2
+    else
+        echo "Load Job deleted; its pod has stopped." >&2
+    fi
+}
+
+# Ctrl-C, kill or a closed terminal: stop the load as well, not just this
+# script - the Job would otherwise keep running in the cluster. A Job that has
+# already finished is kept. Further signals are ignored so the stop can't be
+# cut short; its kubectl calls are time-limited. Exits via cleanup (EXIT trap).
+on_signal() {
+    trap '' INT TERM HUP
+    echo >&2
+    if [ -n "$STREAM_PID" ]; then kill "$STREAM_PID" 2>/dev/null || true; fi
+    if [ -n "$JOB_CREATED" ] && [ -z "$(job_state)" ]; then
+        stop_job
+    fi
+    exit "$1"
+}
+
 # Stream the Hyperfoil console output live and save a copy to the run directory.
 # When the container prints RESULTS_READY, copy the report and run data.
+# The stream runs in the background while the script waits for it: bash runs
+# a signal handler only after the foreground command ends, which here would be
+# the end of the benchmark, but it interrupts `wait` straight away.
 stream_console() {
     echo "=== Hyperfoil console output (benchmark: ${BENCHMARK:-built-in}) ==="
     echo "Parameters: $(print_params | tr '\n' ' ')"
@@ -420,36 +459,51 @@ stream_console() {
             printf '%s\n' "$line"
             printf '%s\n' "$line" >> "${RUN_DIR}/hyperfoil.log"
         fi
-    done
+    done &
+    STREAM_PID=$!
+    wait "$STREAM_PID"
+    STREAM_PID=""
+}
+
+# Succeed if the saved Hyperfoil output has an "Errors:" section (colour codes
+# stripped first).
+hyperfoil_reported_errors() {
+    [ -f "${RUN_DIR}/hyperfoil.log" ] \
+        && sed 's/\x1b\[[0-9;]*[A-Za-z]//g' "${RUN_DIR}/hyperfoil.log" | grep -q '^Errors:'
 }
 
 # Wait for the Job's final state, then report it and list the saved files.
-# Hyperfoil exits 0 even when requests fail, so also warn when its output has
-# an "Errors:" section. Exits non-zero if the Job failed.
+# Hyperfoil exits 0 - so the Job succeeds - even when requests fail; its output
+# then has an "Errors:" section. Returns failure (the script exits non-zero)
+# if the Job failed, didn't finish, or Hyperfoil reported errors.
 report_result() {
-    local state="" f
+    local state="" f rc=0
     for _ in $(seq 30); do
         state=$(job_state)
         [ -n "$state" ] && break
         sleep 2
     done
     echo
-    if [ "$state" = succeeded ] && [ -f "${RUN_DIR}/hyperfoil.log" ] \
-        && sed 's/\x1b\[[0-9;]*[A-Za-z]//g' "${RUN_DIR}/hyperfoil.log" | grep -q '^Errors:'; then
-        echo "Load test finished, but Hyperfoil reported errors (see 'Errors:' above)."
+    if [ "$state" = succeeded ] && hyperfoil_reported_errors; then
+        echo "Load test FAILED: Hyperfoil reported errors (see 'Errors:' above)."
+        rc=1
+    elif [ "$state" = succeeded ]; then
+        echo "Load test succeeded."
     else
         echo "Load test ${state:-did not report a result within 60s}."
+        rc=1
     fi
     echo "Results in ${RUN_DIR}/:"
     for f in "$RUN_DIR"/*; do echo "  ${f##*/}"; done
-    [ "$state" = succeeded ]
+    return "$rc"
 }
 
 # Entry point: run each step in order; any failure stops the script.
 main() {
     trap cleanup EXIT
-    trap 'exit 130' INT    # exit through the EXIT trap on Ctrl-C / kill too
-    trap 'exit 143' TERM
+    trap 'on_signal 130' INT     # Ctrl-C
+    trap 'on_signal 143' TERM    # kill
+    trap 'on_signal 129' HUP     # terminal closed
     parse_args "$@"
     validate_args
     require_tools

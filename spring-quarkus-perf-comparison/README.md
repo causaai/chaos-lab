@@ -171,7 +171,8 @@ Each run directory contains:
 
 The script exits non-zero if the load test fails. Hyperfoil itself exits
 successfully even when requests fail (e.g. connection errors), so the script
-also prints a warning when the output contains an `Errors:` section.
+also counts the run as failed - and exits non-zero - when Hyperfoil's output
+contains an `Errors:` section.
 
 ## Watch from another terminal
 
@@ -206,8 +207,12 @@ kubectl --context kind-<cluster> -n spring-quarkus-perf-comparison logs -f job/h
   starts, so even a run that ends at once is covered, and after the run it
   waits, with no time limit, until the script has copied the report and run
   data. The script deletes that ConfigMap once the container has started, and
-  if it stops early (error, Ctrl-C) it tells the container to exit. With a plain
+  if it stops early on an error it tells the container to exit. With a plain
   `kubectl apply` nobody asks, so the container exits right after the run.
+- **Stopping a run:** Ctrl-C (or `kill`, or closing the terminal) stops the
+  load, not just the script: it deletes the running Job and waits until its
+  pod is gone. The container passes the stop signal on to Hyperfoil, so the
+  load ends within seconds. A Job that has already finished is kept.
 
 ## Clean up
 

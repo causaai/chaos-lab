@@ -56,8 +56,14 @@ metadata:
 # but does not load it by itself. Its start-up script (run-postgresql) sources
 # every *.sh in /opt/app-root/src/postgresql-start/ while the server listens on
 # its local socket only, so nothing can connect before the data is in place.
-# The guard skips loading when the tables already exist (container restart on
-# the same emptyDir). This file is sourced, so it must never call `exit`.
+# A container restart reuses the same emptyDir, so the data must be loaded
+# once and only count as loaded once that fully succeeded: the marker file on
+# the data volume is written after the load has committed. Without it, any
+# earlier attempt (e.g. one cut off by a restart) is thrown away by recreating
+# the database empty, as the image first created it, and the load runs again.
+# run-postgresql sources this file under `set -e`, so a failing step stops the
+# start-up (the container restarts and retries) before the marker is written.
+# Because it is sourced, it must never call `exit`.
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -65,8 +71,13 @@ metadata:
   namespace: spring-quarkus-perf-comparison
 data:
   seed.sh: |
-    psql -tAc "SELECT to_regclass('public.fruits')" "$POSTGRESQL_DATABASE" | grep -q fruits ||
+    seed_marker=/var/lib/pgsql/data/fruits-seeded
+    if [ ! -f "$seed_marker" ]; then
+      dropdb --if-exists "$POSTGRESQL_DATABASE"
+      createdb --owner="$POSTGRESQL_USER" "$POSTGRESQL_DATABASE"
       psql -v ON_ERROR_STOP=1 -d "$POSTGRESQL_DATABASE" -f /tmp/create-postgres-data.sql
+      touch "$seed_marker"
+    fi
 
 ---
 # -----------------------------------------------------------------------------
@@ -105,7 +116,8 @@ spec:
         ports:
         - containerPort: 5432
         # Ready = accepting TCP connections, which only happens after seed.sh
-        # has run. `bash -c` lets the image's BASH_ENV put pg_isready on PATH.
+        # has loaded the data (or found the marker of an earlier full load).
+        # `bash -c` lets the image's BASH_ENV put pg_isready on PATH.
         readinessProbe:
           exec:
             command: ["bash", "-c", "pg_isready -h 127.0.0.1 -p 5432"]
@@ -310,9 +322,16 @@ spec:
           # Run the benchmark. --output writes the HTML report; its directory
           # must already exist. Raw run data (all.json, stats/*.csv) is written
           # to /tmp/hyperfoil/run/0000.
+          # bash as PID 1 ignores SIGTERM without a trap, so deleting the Job
+          # (run-test.sh does on Ctrl-C) would leave the load running for the
+          # whole 30 s grace period. Run Hyperfoil in the background and pass
+          # SIGTERM on to it, so the load stops at once.
           mkdir -p /tmp/results
           jbang run --offline -Dio.hyperfoil.rootdir=/tmp/hyperfoil run@hyperfoil \
-            --output /tmp/results/report.html "${params[@]}" "$benchmark"
+            --output /tmp/results/report.html "${params[@]}" "$benchmark" &
+          hf=$!
+          trap 'kill -TERM "$hf" 2>/dev/null; wait "$hf"; exit 143' TERM
+          wait "$hf"
           rc=$?
 
           # Files can't be copied out of a finished container. When run-test.sh
@@ -322,8 +341,7 @@ spec:
           # /tmp/results-fetched, then exit with Hyperfoil's exit code.
           # If run-test.sh was killed, release the Job by hand with
           #   kubectl exec job/hyperfoil-load -c hyperfoil -- touch /tmp/results-fetched
-          # bash as PID 1 ignores SIGTERM without a trap; with it, deleting the
-          # Job stops the wait at once instead of after the 30 s grace period.
+          # The trap makes deleting the Job stop this wait at once, too.
           if [ "${HF_KEEP_RESULTS:-}" = 1 ]; then
             trap 'exit "$rc"' TERM
             echo "RESULTS_READY"
