@@ -103,7 +103,7 @@ spec:
       securityContext: {runAsNonRoot: true, seccompProfile: {type: RuntimeDefault}}
       containers:
       - name: postgresql
-        image: quay.io/causaaihub/quarkus-postgres:v1.0
+        image: quay.io/causaaihub/spqc-postgres:1.0
         imagePullPolicy: IfNotPresent
         securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
         env:
@@ -178,7 +178,7 @@ spec:
       # Reuses the database image for pg_isready, so no extra image is pulled.
       initContainers:
       - name: wait-for-postgresql
-        image: quay.io/causaaihub/quarkus-postgres:v1.0
+        image: quay.io/causaaihub/spqc-postgres:1.0
         imagePullPolicy: IfNotPresent
         securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
         command: ["bash", "-c"]

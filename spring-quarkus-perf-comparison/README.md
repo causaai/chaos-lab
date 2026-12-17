@@ -14,7 +14,7 @@ Images (pulled onto the Kind node on the first run, then reused):
 
 | Role | Image |
 |---|---|
-| Database | `quay.io/causaaihub/quarkus-postgres:v1.0` |
+| Database | `quay.io/causaaihub/spqc-postgres:1.0` |
 | Quarkus application | `quay.io/causaaihub/spring-perf-quarkus3-jvm:v1.0` |
 | Load generator | `quay.io/causaaihub/jbang-hyperfoil:v1.0` |
 
