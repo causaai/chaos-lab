@@ -14,9 +14,9 @@ Images (pulled onto the Kind node on the first run, then reused):
 
 | Role | Image |
 |---|---|
-| Database | `quay.io/joseph_cho_n/quarkus-postgres:openshift` |
-| Quarkus application | `quay.io/joseph_cho_n/spring-quarkus-perf-quarkus3-jvm:v1.0` |
-| Load generator | `quay.io/joseph_cho_n/jbang-hyperfoil:latest` |
+| Database | `quay.io/causaaihub/quarkus-postgres:v1.0` |
+| Quarkus application | `quay.io/causaaihub/spring-perf-quarkus3-jvm:v1.0` |
+| Load generator | `quay.io/causaaihub/jbang-hyperfoil:v1.0` |
 
 ## Prerequisites
 
